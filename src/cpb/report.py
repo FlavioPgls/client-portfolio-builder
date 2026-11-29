@@ -1,0 +1,1 @@
+"""PDF client report generation."""

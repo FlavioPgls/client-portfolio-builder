@@ -1,0 +1,46 @@
+# Tool configuration only (the app is not packaged; dependencies live in requirements*.txt).
+
+[project]
+name = "client-portfolio-builder"
+version = "1.0.0"
+description = "Client Portfolio Builder — demo app for client profiling, model portfolios, backtesting and goal-based Monte Carlo planning."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "RUF"]
+ignore = [
+    "RUF001",  # Italian UI strings legitimately contain characters like '’' and '–'
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Streamlit pages must tweak sys.path before importing the package.
+"pages/*.py" = ["E402", "N999"]
+"app.py" = ["E402"]
+"scripts/*.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "network: tests that need internet access (skipped by default)",
+]
+
+[tool.coverage.run]
+source = ["src/cpb"]
+omit = ["src/cpb/ui.py", "src/cpb/state.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false

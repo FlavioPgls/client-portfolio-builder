@@ -22,7 +22,7 @@ ui.page_header(
 weights = ui.require_weights()
 md = ui.market_data()
 ui.data_notice(md)
-st.warning(config.BACKTEST_WARNING, icon=":material/history:")
+warning_box = st.empty()  # filled once the parameters (taxes on/off) are known
 
 params = state.bt_params()
 default_rf = analysis.default_risk_free(md)
@@ -93,6 +93,28 @@ with st.expander("Parametri del backtest", expanded=True), st.form("bt_form"):
         step=0.1,
         format="%.2f",
     )
+    c6, c7 = st.columns(2)
+    band_pp = c6.number_input(
+        "Banda di tolleranza (punti %, solo per «A bande di tolleranza»)",
+        min_value=1.0,
+        max_value=20.0,
+        value=round(100 * float(params["band_threshold"]), 1),
+        step=1.0,
+        format="%.0f",
+        help=(
+            "Si ribilancia solo quando il peso di una classe si allontana dal suo obiettivo di "
+            "più di questi punti percentuali (controllo a fine mese)."
+        ),
+    )
+    apply_taxes = c7.toggle(
+        "Imposte italiane semplificate (plusvalenze e bollo)",
+        value=bool(params["apply_taxes"]),
+        help=(
+            "Regime amministrato: 26% sulle plusvalenze realizzate (12,5% per l'ETF sui titoli "
+            "di Stato), costo medio ponderato, minusvalenze compensabili solo con plusvalenze "
+            "dell'ETC sull'oro entro 4 anni, bollo 0,20% annuo. Stima semplificata."
+        ),
+    )
     submitted = st.form_submit_button("Aggiorna il backtest", type="primary")
 
 if submitted:
@@ -106,8 +128,19 @@ if submitted:
         "rf": rf_value,
         "apply_ter": apply_ter,
         "extra_fee": fee_pct / 100,
+        "band_threshold": band_pp / 100,
+        "apply_taxes": apply_taxes,
     }
     state.set_bt_params(params)
+
+if params["apply_taxes"]:
+    warning_box.warning(
+        "I rendimenti passati non sono indicativi di quelli futuri. Backtest su periodo "
+        "limitato, con imposte italiane stimate in modo semplificato.",
+        icon=":material/history:",
+    )
+else:
+    warning_box.warning(config.BACKTEST_WARNING, icon=":material/history:")
 
 with st.spinner("Calcolo del backtest…"):
     bundle = ui.backtests(weights, params)
@@ -115,10 +148,14 @@ port, bench = bundle.portfolio, bundle.benchmark
 s, sb = bundle.summary, bundle.benchmark_summary
 src = ui.source_note(md)
 
+rule = config.REBALANCING_OPTIONS[params["rebalancing"]].lower()
+if params["rebalancing"] == "bands":
+    rule += f" (±{fmt_num(params['band_threshold'] * 100, 0)} punti)"
 st.caption(
-    f"Periodo: {fmt_date(md.start)} – {fmt_date(md.end)} ({len(port.monthly_returns)} mesi). "
-    f"Ribilanciamento {config.REBALANCING_OPTIONS[params['rebalancing']].lower()}, costi "
-    f"{fmt_num(params['tc_bps'], 0)} pb, tasso privo di rischio {fmt_pct(bundle.rf, 2)}."
+    f"Periodo: {fmt_date(md.start)} – {fmt_date(md.end)} ({len(port.monthly_returns)} mesi"
+    f"{', dati mensili' if md.frequency == 'M' else ''}). Ribilanciamento {rule}: "
+    f"{port.n_rebalances} operazioni, costi {fmt_num(params['tc_bps'], 0)} pb, tasso privo di "
+    f"rischio {fmt_pct(bundle.rf, 2)}."
 )
 
 k = st.columns(3) + st.columns(3)
@@ -169,11 +206,31 @@ recovery = (
 st.markdown(
     f"**Peggior fase del portafoglio:** {fmt_pct(dd.max_drawdown)} dal picco del "
     f"{fmt_date(dd.peak_date)} al minimo del {fmt_date(dd.trough_date)}, {recovery}."
+    + (" Con dati mensili il drawdown è misurato solo a fine mese." if md.frequency == "M" else "")
 )
+if params["apply_taxes"]:
+    st.info(
+        f"**Imposte (stima semplificata).** Durante il periodo: imposte sulle plusvalenze "
+        f"realizzate nei ribilanciamenti {fmt_eur(port.total_taxes, 0)}, bollo "
+        f"{fmt_eur(port.total_stamp_duty, 0)}. Vendendo tutto alla fine si pagherebbero altri "
+        f"{fmt_eur(port.liquidation_tax, 0)}: **valore netto se liquidato "
+        f"{fmt_eur(port.net_liquidation_value, 0)}** (benchmark "
+        f"{fmt_eur(bench.net_liquidation_value, 0)}). Minusvalenze ancora utilizzabili: "
+        f"{fmt_eur(port.loss_carryforward, 0)}.",
+        icon=":material/receipt_long:",
+    )
 
 names = {"Portafoglio": port, f"Benchmark: {bundle.benchmark_name}": bench}
 tabs = st.tabs(
-    ["Valore", "Drawdown", "Rendimenti annuali", "Rendimenti mobili", "Correlazioni", "Contributo"]
+    [
+        "Valore",
+        "Drawdown",
+        "Rendimenti annuali",
+        "Rendimenti mobili",
+        "Correlazioni",
+        "Contributo",
+        "Regole di ribilanciamento",
+    ]
 )
 with tabs[0]:
     log_scale = st.toggle("Scala logaritmica", value=False)
@@ -227,6 +284,34 @@ with tabs[5]:
         "Guadagno o perdita in euro generato da ciascuna classe di attivo, al lordo di costi e "
         "commissioni, che sono riportati a parte. La somma coincide con il risultato totale "
         f"({fmt_eur(port.final_value - port.total_invested, 0, sign=True)})."
+    )
+with tabs[6]:
+    st.write(
+        "Stesso portafoglio e stessi parametri, cambiando solo la regola di ribilanciamento. "
+        "Ribilanciare spesso tiene il rischio vicino all'obiettivo ma genera costi e, con le "
+        "imposte, anticipa la tassazione delle plusvalenze; le bande intervengono solo quando "
+        "serve."
+    )
+    with st.spinner("Confronto delle regole…"):
+        comparison = ui.rebalancing_comparison(weights, params)
+    shown = comparison.assign(
+        CAGR=comparison["CAGR"].map(lambda v: fmt_pct(v, 2)),
+        Volatilità=comparison["Volatilità"].map(fmt_pct),
+        **{
+            "Max drawdown": comparison["Max drawdown"].map(fmt_pct),
+            "Costi + imposte pagate": comparison["Costi + imposte pagate"].map(
+                lambda v: fmt_eur(v, 0)
+            ),
+            "Valore netto se liquidato": comparison["Valore netto se liquidato"].map(
+                lambda v: fmt_eur(v, 0)
+            ),
+        },
+    )
+    st.dataframe(shown, hide_index=True, width="stretch")
+    st.caption(
+        "Il «valore netto se liquidato» sottrae le imposte che si pagherebbero vendendo tutto "
+        "alla fine (zero se le imposte sono disattivate). Il buy & hold lascia derivare i pesi: "
+        "il rischio finale può essere molto diverso da quello del profilo."
     )
 
 st.subheader("Tabella riassuntiva")

@@ -120,3 +120,55 @@ def test_committed_proxies_build_extended_history() -> None:
     assert info is not None
     for splice in info.splices:
         assert splice.correlation > 0.85, splice.asset_class
+
+
+def test_fetch_ecb_takes_last_observation_of_each_month(monkeypatch: pytest.MonkeyPatch) -> None:
+    daily = pd.DataFrame(
+        {
+            "TIME_PERIOD": ["2020-01-30", "2020-01-31", "2020-02-27", "2020-02-28"],
+            "OBS_VALUE": [1.0, 1.1, 2.0, 2.2],
+        }
+    )
+    monkeypatch.setattr(history, "_read_csv_url", lambda url, timeout: daily)
+    s = history.fetch_ecb("YC/whatever")
+    assert list(s.index) == [pd.Timestamp("2020-01-31"), pd.Timestamp("2020-02-29")]
+    assert s.tolist() == [1.1, 2.2]
+    monthly = pd.DataFrame({"TIME_PERIOD": ["2020-01", "2020-02"], "OBS_VALUE": [3.0, "NaN"]})
+    monkeypatch.setattr(history, "_read_csv_url", lambda url, timeout: monthly)
+    assert history.fetch_ecb("FM/whatever").tolist() == [3.0]
+
+
+def test_fetch_fred_parses_month_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    frame = pd.DataFrame({"observation_date": ["2020-01-01", "2020-02-01"], "X": [2.5, "."]})
+    monkeypatch.setattr(history, "_read_csv_url", lambda url, timeout: frame)
+    s = history.fetch_fred("X")
+    assert list(s.index) == [pd.Timestamp("2020-01-31")]
+    assert s.iloc[0] == 2.5
+
+
+def test_load_extended_market_data_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from cpb import data
+
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(config, "SAMPLE_DIR", tmp_path / "sample")
+    # no ETF data at all: the extended history is not offered
+    assert history.load_extended_market_data() is None
+    data.save_prices(
+        generate_synthetic_prices(start="2009-01-02", end="2024-12-31"),
+        synthetic_metadata(),
+        tmp_path / "sample",
+    )
+    monkeypatch.setattr(data, "load_raw_prices", _real_like_loader(tmp_path / "sample"))
+    assert history.load_extended_market_data(allow_download=False) is None  # no proxies
+    history.save_proxies(_sources(), tmp_path / "sample")
+    md = history.load_extended_market_data()
+    assert md is not None and md.is_extended
+
+
+def _real_like_loader(directory: Path):  # type: ignore[no-untyped-def]
+    def loader(allow_download: bool = False, allow_synthetic: bool = True):  # type: ignore[no-untyped-def]
+        loaded = load_prices(directory)
+        assert loaded is not None
+        return loaded
+
+    return loader

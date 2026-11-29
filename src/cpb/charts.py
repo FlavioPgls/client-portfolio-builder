@@ -353,6 +353,7 @@ def fan_chart(
     goal: float | None,
     real: bool,
     source: str = "Fonte: simulazione Monte Carlo su rendimenti storici",
+    phase_start_years: float | None = None,
 ) -> go.Figure:
     """Fan chart of wealth percentiles (5-95 and 25-75 bands, median line)."""
     years = percentiles.index.to_numpy() / config.MONTHS_PER_YEAR
@@ -399,6 +400,14 @@ def fan_chart(
             annotation_text=f"Obiettivo {fmt_eur(goal, 0)}",
             annotation_position="top left",
             annotation_font={"color": INK, "size": 12},
+        )
+    if phase_start_years is not None:
+        fig.add_vline(
+            x=phase_start_years,
+            line={"color": INK_MUTED, "width": 1, "dash": "dot"},
+            annotation_text="Inizio prelievi",
+            annotation_position="top right",
+            annotation_font={"color": INK_SECONDARY, "size": 11},
         )
     kind = "reali (potere d'acquisto di oggi)" if real else "nominali"
     _layout(
@@ -573,4 +582,50 @@ def frontier_chart(
     )
     fig.update_xaxes(tickformat=".0%", showgrid=True, gridcolor=GRID)
     fig.update_yaxes(tickformat=".0%")
+    return fig
+
+
+def sustainability_curve(
+    thresholds: np.ndarray, current: float, target_probability: float
+) -> go.Figure:
+    """Share of scenarios that sustain each monthly withdrawal for the whole phase."""
+    upper = max(float(np.percentile(thresholds, 95)) * 1.2, current * 1.5, 100.0)
+    amounts = np.linspace(0.0, upper, 160)
+    sorted_thr = np.sort(thresholds)
+    share = 1.0 - np.searchsorted(sorted_thr, amounts, side="left") / len(sorted_thr)
+    fig = go.Figure(
+        go.Scatter(
+            x=amounts,
+            y=share,
+            mode="lines",
+            line={"color": PORTFOLIO_COLOR, "width": 2},
+            name="Probabilità che il patrimonio duri",
+            hovertemplate="Prelievo %{x:,.0f} €<br>Probabilità %{y:.0%}<extra></extra>",
+        )
+    )
+    fig.add_hline(
+        y=target_probability,
+        line={"color": INK_MUTED, "width": 1, "dash": "dot"},
+        annotation_text=f"Probabilità obiettivo {fmt_pct(target_probability, 0)}",
+        annotation_position="bottom left",
+        annotation_font={"color": INK_SECONDARY, "size": 11},
+    )
+    if current > 0:
+        fig.add_vline(
+            x=current,
+            line={"color": INK, "width": 1.5, "dash": "dash"},
+            annotation_text=f"Prelievo scelto {fmt_eur(current, 0)}",
+            annotation_position="top right",
+            annotation_font={"color": INK, "size": 12},
+        )
+    _layout(
+        fig,
+        "Sostenibilità dei prelievi: probabilità che il patrimonio duri",
+        source="Fonte: simulazione Monte Carlo",
+        legend=False,
+        x_title="Prelievo mensile (€ di oggi)",
+        y_title="Probabilità",
+    )
+    fig.update_xaxes(tickformat=",.0f", ticksuffix=" €")
+    fig.update_yaxes(tickformat=".0%", range=[0, 1.02])
     return fig

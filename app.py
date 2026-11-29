@@ -33,14 +33,14 @@ def home() -> None:
         (
             ":material/pie_chart: Portafoglio e backtest",
             "Cinque portafogli modello di ETF UCITS quotati in euro su Borsa Italiana, "
-            "testati su dati reali con ribilanciamento, costi di transazione e confronto con "
-            "un benchmark.",
+            "testati su dati reali (dal 2000 con la storia estesa) con ribilanciamento, costi, "
+            "imposte italiane semplificate e confronto con un benchmark.",
         ),
         (
             ":material/flag: Obiettivi e Monte Carlo",
             "10.000 scenari simulati stimano la probabilità di raggiungere un obiettivo in "
-            "euro, con versamenti periodici, inflazione e un margine di prudenza sui "
-            "rendimenti.",
+            "euro e quanto si può prelevare in seguito, con versamenti, inflazione e un "
+            "margine di prudenza sui rendimenti.",
         ),
     )
     for col, (title, text) in zip(cols, boxes, strict=True):

@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from cpb import analysis, config, state
+from cpb import analysis, config, history, state
 from cpb.data import MarketData, load_market_data
 from cpb.formatting import fmt_date, fmt_years
 
@@ -101,10 +101,35 @@ def page_header(title: str, subtitle: str) -> None:
 # ---------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------
+HISTORY_MODES: dict[str, str] = {
+    "etf": "ETF reali (dal 2014, giornaliera)",
+    "extended": "Storia estesa (dal 2000, mensile)",
+}
+
+
 @st.cache_resource(show_spinner="Caricamento dei dati di mercato…")
-def market_data() -> MarketData:
-    """Validated market data, loaded once per server process (treated as read-only)."""
+def _load_market_data(mode: str) -> MarketData | None:
+    """Market data for a history mode, loaded once per process (treated as read-only)."""
+    if mode == "extended":
+        return history.load_extended_market_data(allow_download=False)
     return load_market_data(allow_download=True, allow_synthetic=True)
+
+
+def extended_available() -> bool:
+    """True if the extended history can be built from saved proxies."""
+    return _load_market_data("extended") is not None
+
+
+def market_data() -> MarketData:
+    """Market data for the history mode selected in the sidebar (ETF data as fallback)."""
+    if state.history_mode() == "extended":
+        md = _load_market_data("extended")
+        if md is not None:
+            return md
+        state.set_history_mode("etf")
+    md = _load_market_data("etf")
+    assert md is not None
+    return md
 
 
 def source_note(md: MarketData) -> str:
@@ -123,6 +148,15 @@ def data_notice(md: MarketData) -> None:
         )
         return
     updated = fmt_date(md.metadata.updated_at[:10])
+    if md.is_extended:
+        st.info(
+            f"**Storia estesa (dati mensili)**: {fmt_date(md.start)} – {fmt_date(md.end)} "
+            f"({fmt_years(md.n_years)}, {len(md.monthly_returns)} mesi). Prima dell'arrivo di "
+            "ciascun ETF si usano indici e proxy convertiti in euro (dettagli e qualità della "
+            "ricostruzione nella pagina Metodologia): i risultati sono indicativi.",
+            icon=":material/history_edu:",
+        )
+        return
     st.caption(
         f"Dati reali: prezzi rettificati Yahoo Finance (aggiornamento {updated}). "
         f"Periodo analizzato {fmt_date(md.start)} – {fmt_date(md.end)} "
@@ -139,10 +173,29 @@ def sidebar_status() -> None:
             st.markdown(f"**Profilo attivo:** {name}{custom}")
         else:
             st.markdown("**Profilo attivo:** non ancora definito")
+        if extended_available():
+            keys = list(HISTORY_MODES)
+
+            def _on_change() -> None:
+                state.set_history_mode(st.session_state["cpb_history_radio"])
+
+            st.radio(
+                "Storia dei dati",
+                keys,
+                index=keys.index(state.history_mode()),
+                format_func=lambda k: HISTORY_MODES[k],
+                key="cpb_history_radio",
+                on_change=_on_change,
+                help=(
+                    "La storia estesa include le crisi del 2000-2002, del 2008 e del 2011 usando "
+                    "indici e proxy prima degli ETF; è mensile e meno precisa."
+                ),
+            )
         try:
             md = market_data()
-            label = "sintetici ⚠️" if md.is_synthetic else "reali (Yahoo Finance)"
-            st.caption(f"Dati: {label} · {fmt_date(md.start)} – {fmt_date(md.end)}")
+            label = "sintetici ⚠️" if md.is_synthetic else "reali"
+            freq = "mensili" if md.frequency == "M" else "giornalieri"
+            st.caption(f"Dati {label}, {freq} · {fmt_date(md.start)} – {fmt_date(md.end)}")
         except Exception:  # pragma: no cover - shown only if data loading fails
             st.caption("Dati non disponibili")
         st.caption(
@@ -207,31 +260,52 @@ def _key(weights: pd.Series) -> tuple[tuple[str, float], ...]:
     return tuple((k, round(float(v), 10)) for k, v in weights.items())
 
 
+def _data_key(md: MarketData) -> str:
+    return f"{'extended' if md.is_extended else 'etf'}|{md.metadata.updated_at}"
+
+
+def _data_for_key(data_key: str) -> MarketData:
+    md = _load_market_data(data_key.split("|", 1)[0])
+    return md if md is not None else market_data()
+
+
 @st.cache_data(show_spinner=False, max_entries=32)
 def _cached_backtests(
-    weights_key: tuple[tuple[str, float], ...], params_key: tuple, data_version: str
+    weights_key: tuple[tuple[str, float], ...], params_key: tuple, data_key: str
 ) -> analysis.BacktestBundle:
-    del data_version  # only part of the cache key
     weights = pd.Series(dict(weights_key))
-    return analysis.run_backtests(market_data(), weights, dict(params_key))
+    return analysis.run_backtests(_data_for_key(data_key), weights, dict(params_key))
 
 
 def backtests(weights: pd.Series, params: dict[str, Any]) -> analysis.BacktestBundle:
-    """Cached portfolio + benchmark backtest."""
+    """Cached portfolio + benchmark backtest on the selected history."""
     md = market_data()
-    return _cached_backtests(_key(weights), tuple(sorted(params.items())), md.metadata.updated_at)
+    return _cached_backtests(_key(weights), tuple(sorted(params.items())), _data_key(md))
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _cached_rebalancing(
+    weights_key: tuple[tuple[str, float], ...], params_key: tuple, data_key: str
+) -> pd.DataFrame:
+    weights = pd.Series(dict(weights_key))
+    return analysis.rebalancing_comparison(_data_for_key(data_key), weights, dict(params_key))
+
+
+def rebalancing_comparison(weights: pd.Series, params: dict[str, Any]) -> pd.DataFrame:
+    """Cached comparison of rebalancing rules."""
+    md = market_data()
+    return _cached_rebalancing(_key(weights), tuple(sorted(params.items())), _data_key(md))
 
 
 @st.cache_resource(show_spinner=False, max_entries=8)
 def _cached_goal(
-    weights_key: tuple[tuple[str, float], ...], params_key: tuple, data_version: str
+    weights_key: tuple[tuple[str, float], ...], params_key: tuple, data_key: str
 ) -> analysis.GoalAnalysis:
-    del data_version
     weights = pd.Series(dict(weights_key))
-    return analysis.run_goal_analysis(market_data(), weights, dict(params_key))
+    return analysis.run_goal_analysis(_data_for_key(data_key), weights, dict(params_key))
 
 
 def goal_analysis(weights: pd.Series, params: dict[str, Any]) -> analysis.GoalAnalysis:
     """Cached Monte Carlo analysis (results are shared, treat as read-only)."""
     md = market_data()
-    return _cached_goal(_key(weights), tuple(sorted(params.items())), md.metadata.updated_at)
+    return _cached_goal(_key(weights), tuple(sorted(params.items())), _data_key(md))

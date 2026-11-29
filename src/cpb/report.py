@@ -18,6 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from fpdf import FPDF
 from fpdf.fonts import FontFace
@@ -210,11 +211,21 @@ def chart_fan(goal: GoalAnalysis) -> io.BytesIO:
     _setup_matplotlib()
     pct = goal.result.percentiles_nominal
     years = pct.index.to_numpy() / config.MONTHS_PER_YEAR
-    fig, ax = plt.subplots(figsize=(7.0, 2.8))
+    fig, ax = plt.subplots(figsize=(7.0, 2.5))
     ax.fill_between(years, pct[5], pct[95], color=charts.BLUE_RAMP[0], label="5°-95° percentile")
     ax.fill_between(years, pct[25], pct[75], color=charts.BLUE_RAMP[2], label="25°-75° percentile")
     ax.plot(years, pct[50], color=charts.BLUE_RAMP[-1], lw=1.6, label="Mediana")
     ax.axhline(goal.result.config.goal, color=charts.INK, lw=1, ls="--")
+    if goal.result.config.has_decumulation:
+        ax.axvline(goal.result.config.horizon_years, color=charts.INK_MUTED, lw=1, ls=":")
+        ax.text(
+            goal.result.config.horizon_years,
+            ax.get_ylim()[1] * 0.95,
+            " inizio prelievi",
+            fontsize=7.5,
+            color=charts.INK_SECONDARY,
+            va="top",
+        )
     ax.text(
         0.2,
         goal.result.config.goal,
@@ -384,6 +395,7 @@ def _cover(pdf: _ReportPDF, inp: ReportInputs) -> None:
         [
             "Dati di mercato",
             ("SINTETICI — non reali" if inp.market.is_synthetic else "Yahoo Finance (reali)")
+            + (", storia estesa mensile con indici e proxy" if inp.market.is_extended else "")
             + f", {fmt_date(inp.market.start)} – {fmt_date(inp.market.end)}",
         ],
     ]
@@ -481,7 +493,16 @@ def _backtest(pdf: _ReportPDF, inp: ReportInputs) -> None:
     p = b.portfolio.config
     assert p is not None
     pdf.h1("3. Backtest storico")
-    pdf.box(config.BACKTEST_WARNING, fill=(253, 243, 224), size=9)
+    warning = (
+        "I rendimenti passati non sono indicativi di quelli futuri. Backtest su periodo "
+        "limitato, con imposte italiane stimate in modo semplificato."
+        if p.apply_taxes
+        else config.BACKTEST_WARNING
+    )
+    pdf.box(warning, fill=(253, 243, 224), size=9)
+    rule = config.REBALANCING_OPTIONS[p.rebalancing].lower()
+    if p.rebalancing == "bands":
+        rule += f" (±{fmt_num(p.band_threshold * 100, 0)} punti)"
     pdf.para(
         f"Periodo {fmt_date(inp.market.start)} – {fmt_date(inp.market.end)} "
         f"({fmt_years(inp.market.n_years)}). Capitale iniziale {fmt_eur(p.initial_capital, 0)}"
@@ -490,9 +511,14 @@ def _backtest(pdf: _ReportPDF, inp: ReportInputs) -> None:
             if p.monthly_contribution > 0
             else ""
         )
-        + f", ribilanciamento {config.REBALANCING_OPTIONS[p.rebalancing].lower()}, costi di "
+        + f", ribilanciamento {rule} ({b.portfolio.n_rebalances} operazioni), costi di "
         f"transazione {fmt_num(p.transaction_cost_bps, 0)} punti base. Benchmark: "
         f"{b.benchmark_name}."
+        + (
+            " Dati mensili: prima dell'arrivo degli ETF si usano indici e proxy."
+            if inp.market.is_extended
+            else ""
+        )
     )
     dd = s.drawdown
     rows = [
@@ -509,6 +535,19 @@ def _backtest(pdf: _ReportPDF, inp: ReportInputs) -> None:
         ],
         ["Mesi positivi", fmt_pct(s.positive_months, 0), fmt_pct(sb.positive_months, 0)],
     ]
+    if p.apply_taxes:
+        rows += [
+            [
+                "Imposte e bollo pagati",
+                fmt_eur(b.portfolio.total_taxes + b.portfolio.total_stamp_duty, 0),
+                fmt_eur(b.benchmark.total_taxes + b.benchmark.total_stamp_duty, 0),
+            ],
+            [
+                "Valore netto se liquidato",
+                fmt_eur(b.portfolio.net_liquidation_value, 0),
+                fmt_eur(b.benchmark.net_liquidation_value, 0),
+            ],
+        ]
     pdf.kv_table(rows, header=["Metrica", "Portafoglio", "Benchmark"], widths=(74, 50, 50))
     recovery = (
         f"recuperato il {fmt_date(dd.recovery_date)}" if dd.recovered else "non ancora recuperato"
@@ -548,9 +587,36 @@ def _goals(pdf: _ReportPDF, inp: ReportInputs) -> None:
             ],
             ["Shortfall atteso (media del 5% peggiore)", fmt_eur(r.expected_shortfall, 0)],
             ["Totale versato", fmt_eur(c.total_contributed, 0)],
-        ],
+        ]
+        + (
+            [["Valori finali al netto di imposte stimate", f"aliquota {fmt_pct(c.tax_rate)}"]]
+            if c.tax_rate > 0
+            else []
+        ),
         widths=(110, 64),
     )
+    dec = r.decumulation
+    if dec is not None:
+        depletion = dec.median_depletion_year
+        pdf.kv_table(
+            [
+                [
+                    "Fase di prelievo",
+                    f"{c.withdrawal_years} anni, {fmt_eur(c.monthly_withdrawal, 0)} al mese "
+                    + ("(rivalutati)" if c.index_withdrawals else "(fissi)"),
+                ],
+                ["Probabilità che il patrimonio duri", fmt_pct(dec.success_rate, 0)],
+                [
+                    f"Prelievo sostenibile al {fmt_pct(dec.target_probability, 0)}",
+                    f"{fmt_eur(dec.sustainable_withdrawal, 0)} al mese (€ di oggi)",
+                ],
+                [
+                    "Esaurimento (mediana, se avviene)",
+                    "mai" if not np.isfinite(depletion) else f"dopo {fmt_num(depletion, 1)} anni",
+                ],
+            ],
+            widths=(110, 64),
+        )
     pdf.image_full(chart_fan(g))
     pdf.h2("In parole semplici")
     pdf.bullets(plain_language_summary(g))
@@ -563,7 +629,11 @@ def _goals(pdf: _ReportPDF, inp: ReportInputs) -> None:
 
 
 def _risks_and_method(pdf: _ReportPDF, inp: ReportInputs) -> None:
-    pdf.add_page()
+    # a new page only when the previous section left little room (keeps the report compact)
+    if pdf.get_y() > pdf.h - pdf.b_margin - 90:
+        pdf.add_page()
+    else:
+        pdf.ln(4)
     pdf.h1("5. Rischi e avvertenze")
     pdf.bullets(
         [
@@ -580,7 +650,13 @@ def _risks_and_method(pdf: _ReportPDF, inp: ReportInputs) -> None:
             "(swap) e l'oro è detenuto tramite un ETC garantito da metallo fisico.",
             "Rischio di modello: backtest e simulazioni dipendono da dati storici limitati e da "
             "ipotesi semplificate; correlazioni e rendimenti futuri possono essere diversi.",
-            "Imposte, bolli e costi di consulenza non sono inclusi nei risultati.",
+            (
+                "Imposte e bollo sono stimati in modo semplificato (regime amministrato); "
+                "costi di consulenza non inclusi."
+                if inp.backtest.portfolio.config is not None
+                and inp.backtest.portfolio.config.apply_taxes
+                else "Imposte, bolli e costi di consulenza non sono inclusi nei risultati."
+            ),
         ]
     )
     pdf.h2("Fonti dati e metodologia in breve")
@@ -599,6 +675,15 @@ def _risks_and_method(pdf: _ReportPDF, inp: ReportInputs) -> None:
             "Monte Carlo su rendimenti mensili del portafoglio (bootstrap a blocchi o normale "
             "multivariata), seme fisso, haircut prudenziale sul rendimento medio.",
         ]
+        + (
+            [
+                "Storia estesa: dal 2000 rendimenti mensili; prima di ciascun ETF si usano "
+                "fondi indice Vanguard e future sull'oro convertiti in euro (cambio BCE), "
+                "rendimenti dei titoli di Stato dell'area euro (BCE) e tassi interbancari (OCSE)."
+            ]
+            if md.is_extended
+            else []
+        )
     )
 
 

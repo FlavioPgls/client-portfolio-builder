@@ -90,3 +90,9 @@ def test_annual_moments() -> None:
     mu, cov = advanced.annual_moments(r)
     assert mu["a"] == pytest.approx(0.24)
     assert cov.loc["a", "a"] == pytest.approx(np.var([0.01, 0.03], ddof=1) * 12)
+
+
+def test_episodes_for_frequency() -> None:
+    assert advanced.episodes_for("D") is advanced.HISTORICAL_EPISODES
+    monthly = advanced.episodes_for("M")
+    assert any("2008" in v[1] or "2009" in v[1] for v in monthly.values())

@@ -52,7 +52,9 @@ def main() -> int:
     from cpb import portfolio as pf
 
     weights = pf.model_weights(profile)
-    backtest = analysis.run_backtests(md, weights, {"initial_capital": 100_000.0})
+    backtest = analysis.run_backtests(
+        md, weights, {"initial_capital": 100_000.0, "apply_taxes": True}
+    )
     goal = analysis.run_goal_analysis(
         md,
         weights,
@@ -61,6 +63,9 @@ def main() -> int:
             "monthly_contribution": 300.0,
             "horizon_years": 15,
             "goal": 150_000.0,
+            "apply_taxes": True,
+            "withdrawal_years": 20,
+            "monthly_withdrawal": 600.0,
         },
     )
     pdf = build_report(

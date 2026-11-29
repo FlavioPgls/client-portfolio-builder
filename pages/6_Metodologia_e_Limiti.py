@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import pandas as pd
 import streamlit as st
 
-from cpb import config, profiling, ui
-from cpb.formatting import fmt_date, fmt_pct, fmt_years
+from cpb import config, history, profiling, ui
+from cpb.formatting import fmt_date, fmt_num, fmt_pct, fmt_years
 
 ui.setup_page("Metodologia e limiti")
 ui.page_header(
@@ -22,10 +22,21 @@ md = ui.market_data()
 ui.data_notice(md)
 
 tabs = st.tabs(
-    ["Dati", "Profilazione", "Metriche", "Backtest", "Monte Carlo", "Limiti", "Disclaimer"]
+    [
+        "Dati",
+        "Storia estesa",
+        "Profilazione",
+        "Metriche",
+        "Backtest",
+        "Imposte",
+        "Monte Carlo",
+        "Limiti",
+        "Disclaimer",
+    ]
 )
+TAB_DATA, TAB_EXT, TAB_PROF, TAB_METRICS, TAB_BT, TAB_TAX, TAB_MC, TAB_LIMITS, TAB_LEGAL = tabs
 
-with tabs[0]:
+with TAB_DATA:
     st.markdown(
         f"""
 **Fonte.** Prezzi giornalieri di chiusura da Yahoo Finance (libreria `yfinance`), listino
@@ -75,7 +86,78 @@ sovrano del 2011.
             for note in md.metadata.notes:
                 st.markdown(f"- {note}")
 
-with tabs[1]:
+with TAB_EXT:
+    st.markdown(
+        """
+La storia degli ETF comincia tra il 2008 e il 2014. Per includere la **bolla dot-com
+(2000-2002)**, la **crisi finanziaria del 2008** e la **crisi del debito sovrano del 2011**,
+ogni classe di attivo è estesa all'indietro con un *proxy* e collegata all'ETF reale dal suo
+primo mese completo. La serie estesa è **mensile** e parte da **fine agosto 2000**: per l'oro
+non sono disponibili prezzi gratuiti e affidabili prima di quella data (per questo non si
+parte dal 1999).
+
+- **Azionario globale**: 55% Vanguard 500 Index + 45% Vanguard Developed Markets Index
+  (rendimento totale in dollari), convertiti in euro con il cambio di riferimento BCE.
+- **Azionario emergenti**: Vanguard Emerging Markets Stock Index (USD → EUR).
+- **Governativi euro**: rendimento stimato dai tassi a 10 anni dei titoli di Stato dell'area
+  euro (curva BCE dal 2004, benchmark BCE prima): r = y₋₁/12 − 7 · Δy (durata 7 anni).
+- **Corporate euro**: iShares € Corp Bond Large Cap dal 2008; prima la stessa stima dei
+  governativi con durata 4,5 e uno spread fisso di 0,75 punti (nessun rischio di spread
+  modellato prima del 2008).
+- **Oro**: future COMEX in dollari convertiti in euro.
+- **Monetario**: tasso interbancario a 3 mesi dell'area euro (OCSE, tramite FRED).
+
+La tabella misura quanto ogni proxy segue il suo ETF nel periodo in cui esistono entrambi.
+"""
+    )
+    ext_md = ui._load_market_data("extended")
+    info = history.extended_info(ext_md) if ext_md is not None else None
+    if info is None:
+        st.info(
+            "Le fonti della storia estesa non sono disponibili: esegui "
+            "`python scripts/refresh_data.py`."
+        )
+    else:
+        table = info.table().drop(columns=["Proxy prima dell'ETF"])
+        table["Correlazione mensile"] = table["Correlazione mensile"].map(lambda v: fmt_num(v, 2))
+        table["Tracking error annuo"] = table["Tracking error annuo"].map(fmt_pct)
+        table["Differenza di rendimento annuo"] = table["Differenza di rendimento annuo"].map(
+            lambda v: fmt_pct(v, 1, sign=True)
+        )
+        st.dataframe(table, hide_index=True, width="stretch")
+        st.caption(
+            f"Storia estesa: {fmt_date(ext_md.start)} – {fmt_date(ext_md.end)} "
+            f"({len(ext_md.monthly_returns)} mesi). Fonti: Yahoo Finance, Banca centrale europea "
+            "(data-api.ecb.europa.eu), OCSE via FRED. Una correlazione alta non elimina le "
+            "differenze di livello: i risultati prima degli ETF sono indicativi."
+        )
+
+with TAB_TAX:
+    st.markdown(
+        """
+Le imposte sono **facoltative** (interruttore nelle pagine Backtest e Obiettivi) e seguono
+una versione **semplificata** del regime amministrato italiano:
+
+- **Aliquote**: 26% sulle plusvalenze; **12,5%** per l'ETF sui titoli di Stato dell'area euro
+  (emittenti in *white list*).
+- **Quando**: le plusvalenze sono tassate quando si vende, cioè nei ribilanciamenti; alla fine
+  si mostra anche l'imposta che si pagherebbe vendendo tutto (*valore netto se liquidato*).
+- **Base di costo**: costo medio ponderato di ogni posizione.
+- **Minusvalenze**: per gli ETF le plusvalenze sono *redditi di capitale* e non si compensano
+  con le perdite. Le minusvalenze (*redditi diversi*) finiscono in uno "zainetto fiscale"
+  utilizzabile per 4 anni oltre quello di realizzo, qui solo contro le plusvalenze dell'**ETC
+  sull'oro** (anch'esse *redditi diversi*).
+- **Imposta di bollo**: 0,20% annuo sul valore del portafoglio, addebitata a fine anno (e pro
+  rata alla fine del periodo) e pagata vendendo una quota del portafoglio.
+
+Semplificazioni: le cedole degli ETF a distribuzione sono trattate come reinvestite e tassate
+alla vendita (in realtà sono tassate all'incasso); i costi di transazione non riducono la base
+imponibile; nel Monte Carlo si usa un'aliquota media del portafoglio. Non è una consulenza
+fiscale.
+"""
+    )
+
+with TAB_PROF:
     st.markdown(
         """
 Il questionario ha **8 domande** a risposta chiusa. Ogni risposta vale da 0 a 100 punti e
@@ -119,7 +201,7 @@ specifici strumenti, la situazione finanziaria completa e la documentazione del 
     ]
     st.dataframe(pd.DataFrame(spec_rows), hide_index=True, width="stretch")
 
-with tabs[2]:
+with TAB_METRICS:
     st.markdown("Le metriche usano rendimenti **mensili** *time-weighted* (r) salvo dove indicato.")
     st.markdown("**Rendimento annuo composto (CAGR)**, su giorni di calendario:")
     st.latex(r"\text{CAGR} = \left(\frac{V_{fine}}{V_{inizio}}\right)^{365{,}25/\text{giorni}} - 1")
@@ -155,11 +237,14 @@ with tabs[2]:
         "annualizzata di SWDA è circa 15,8% contro 13,4% su base mensile."
     )
 
-with tabs[3]:
+with TAB_BT:
     st.markdown(
         f"""
-- **Pesi costanti** con ribilanciamento ad anniversario (annuale, semestrale, trimestrale) o
-  nessuno (*buy & hold*). Gli eventi avvengono l'ultimo giorno di borsa del mese.
+- **Pesi costanti** con ribilanciamento ad anniversario (annuale, semestrale, trimestrale),
+  **a bande di tolleranza** o nessuno (*buy & hold*). Gli eventi avvengono l'ultimo giorno di
+  borsa del mese. Con le bande, a ogni fine mese si controllano i pesi e si ribilancia solo se
+  almeno una classe si scosta dal suo obiettivo di più della banda (es. ±5 punti percentuali):
+  meno operazioni, meno costi e, con le imposte, meno plusvalenze realizzate.
 - **Costi di transazione** in punti base sul controvalore negoziato: acquisto iniziale,
   versamenti del PAC e operazioni di ribilanciamento (default {config.DEFAULT_TC_BPS:.0f} pb).
 - **TER**: i prezzi degli ETF sono già al netto del TER, che matura giornalmente nel NAV. Per
@@ -168,15 +253,15 @@ with tabs[3]:
   pro-rata giornaliero sui giorni di calendario.
 - **Versamenti periodici (PAC)** investiti ai pesi obiettivo a fine mese. Le metriche usano
   rendimenti *time-weighted*, che non dipendono dai versamenti.
-- **Non considerati**: imposte (in Italia il 26% sulle plusvalenze e il 12,5% sulla quota di
-  titoli di Stato), bollo, spread denaro-lettera, slippage, rischio di liquidità e di
-  controparte, tracking difference rispetto agli indici.
+- **Imposte**: facoltative, con regole italiane semplificate (scheda *Imposte*).
+- **Non considerati**: spread denaro-lettera, slippage, rischio di liquidità e di controparte,
+  tracking difference rispetto agli indici.
 - **Backtest ≠ previsione**: mostra che cosa sarebbe successo con regole fissate oggi su un
   passato noto (rischio di *hindsight bias*). Non dice nulla di certo sul futuro.
 """
     )
 
-with tabs[4]:
+with TAB_MC:
     st.markdown(
         """
 - **Rendimenti mensili simulati** per 10.000 percorsi, completamente vettorializzati, con seme
@@ -198,15 +283,26 @@ with tabs[4]:
 - **Versamento necessario**: poiché W_T = W_0 · G_T + C · A_T è lineare nel versamento C, la
   probabilità cresce con C e si trova il minimo C che raggiunge la probabilità obiettivo per
   bisezione.
+- **Fase di prelievo (decumulo)**: dopo l'accumulo si preleva ogni mese un importo netto in
+  euro di oggi, eventualmente rivalutato con l'inflazione; il patrimonio che si azzera resta a
+  zero. Finché il patrimonio è positivo vale W_t = A_t − X · D_t (A_t: patrimonio senza
+  prelievi, D_t: valore dei prelievi unitari), quindi il prelievo massimo sostenibile di ogni
+  percorso è min_t A_t / D_t e il prelievo sostenibile con probabilità q è il quantile
+  (1 − q) di questi valori: un calcolo esatto, senza ricerca numerica.
+- **Imposte (facoltative)**: bollo 0,20% annuo sottratto ai rendimenti mensili; imposta sulla
+  plusvalenza all'aliquota media del portafoglio sul valore finale, W − τ · max(W − versato, 0);
+  nei prelievi si vende di più per pagare l'imposta sulla quota di plusvalenza presente
+  all'inizio della fase.
 """
     )
 
-with tabs[5]:
+with TAB_LIMITS:
     st.markdown(
         """
-- **Storia breve**: circa 12 anni, vincolati dall'ETF più recente (oro, novembre 2014). Il
-  periodo è stato eccezionale per azioni globali e oro e pessimo per le obbligazioni euro nel
-  2022: anche il portafoglio Prudente ha avuto un drawdown superiore al 12%.
+- **Storia breve**: con i soli ETF circa 12 anni, vincolati dall'ETF più recente (oro,
+  novembre 2014). Il periodo è stato eccezionale per azioni globali e oro e pessimo per le
+  obbligazioni euro nel 2022: anche il portafoglio Prudente ha avuto un drawdown superiore al
+  12%. La **storia estesa** arriva al 2000, ma prima degli ETF usa proxy (scheda dedicata).
 - **Correlazioni instabili**: cambiano nelle crisi; nel 2022 azioni e obbligazioni sono scese
   insieme.
 - **Rischio di cambio**: gli ETF sono quotati in euro, ma i sottostanti azionari e l'oro sono
@@ -225,11 +321,11 @@ with tabs[5]:
   7 anni (governativi) e 4,5 anni (corporate), senza convessità. Gli episodi storici
   riapplicano i rendimenti reali di finestre passate (Covid 2020, rialzo dei tassi 2022,
   fine 2018) con pesi fermi durante l'episodio.
-- **Nessuna imposta** e nessun costo di consulenza nel default.
+- **Imposte semplificate** e disattivate di default; nessun costo di consulenza nel default.
 """
     )
 
-with tabs[6]:
+with TAB_LEGAL:
     st.warning(config.DISCLAIMER, icon=":material/gavel:")
     st.markdown(
         f"Strumenti e marchi citati appartengono ai rispettivi proprietari e sono usati solo a "

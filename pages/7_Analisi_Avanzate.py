@@ -59,7 +59,7 @@ with tab_stress:
     )
 
     st.markdown("##### Episodi storici reali")
-    episodes = advanced.historical_episodes(weights, md.prices)
+    episodes = advanced.historical_episodes(weights, md.prices, advanced.episodes_for(md.frequency))
     if episodes.empty:
         st.info("Nessun episodio storico disponibile nel periodo dei dati.")
     else:
@@ -72,6 +72,13 @@ with tab_stress:
             "del portafoglio con i pesi attuali tenuti fermi durante l'episodio. "
             "Nel 2022 il rialzo dei tassi ha colpito insieme azioni e obbligazioni: la "
             "diversificazione tra queste due classi ha funzionato meno del solito."
+            + (
+                " Con la storia estesa gli episodi usano dati mensili e, prima degli ETF, "
+                "indici e proxy."
+                if md.is_extended
+                else " Seleziona «Storia estesa» nella barra laterale per vedere anche "
+                "2000-2002, 2008 e 2011."
+            )
         )
 
 # ---------------------------------------------------------------------------

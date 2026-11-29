@@ -412,7 +412,10 @@ def load_extended_market_data(allow_download: bool = False) -> MarketData | None
     """Extended data from cached/sample proxies (optionally downloading them); else None."""
     from cpb.data import load_raw_prices
 
-    raw, meta = load_raw_prices(allow_download=False, allow_synthetic=False)
+    try:
+        raw, meta = load_raw_prices(allow_download=False, allow_synthetic=False)
+    except RuntimeError:  # no real ETF data: the extended history is not offered
+        return None
     loaded = None
     for directory in (config.CACHE_DIR, config.SAMPLE_DIR):
         loaded = load_proxies(directory)

@@ -25,6 +25,17 @@ WEIGHTS_CUSTOM = "cpb_weights_custom"
 BT_PARAMS = "cpb_bt_params"
 GOAL_PARAMS = "cpb_goal_params"
 CLIENT_NAME = "cpb_client_name"
+HISTORY_MODE = "cpb_history_mode"
+
+
+def history_mode() -> str:
+    """Selected data history: "etf" (daily, from 2014) or "extended" (monthly, from 2000)."""
+    return str(st.session_state.get(HISTORY_MODE, "etf"))
+
+
+def set_history_mode(mode: str) -> None:
+    """Select the data history."""
+    st.session_state[HISTORY_MODE] = mode if mode in ("etf", "extended") else "etf"
 
 
 def answers() -> dict[str, int]:

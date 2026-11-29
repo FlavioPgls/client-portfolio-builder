@@ -106,6 +106,36 @@ def main() -> int:
         _wait(page, 3500)
         _shot(page, "08_mobile_backtest")
 
+        # extended history (from 2000) and comparison of rebalancing rules
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(f"{base}/Backtest?profilo=Bilanciato")
+        _wait(page, 3000)
+        page.get_by_text("Storia estesa (dal 2000, mensile)").click()
+        _wait(page, 4000)
+        page.get_by_role("tab", name="Regole di ribilanciamento").click()
+        page.wait_for_timeout(5000)
+        _scroll_to_text(page, "Peggior fase del portafoglio")
+        _shot(page, "09_storia_estesa_ribilanciamento")
+
+        # decumulation phase with taxes
+        page.get_by_role("link", name="Obiettivi e Monte Carlo").first.click()
+        _wait(page, 3000)
+        sliders = page.get_by_role("slider")
+        for i in range(sliders.count()):
+            if "prelievo" in (sliders.nth(i).get_attribute("aria-label") or "").lower():
+                sliders.nth(i).focus()
+                for _ in range(20):
+                    page.keyboard.press("ArrowRight")
+        page.get_by_label("Prelievo mensile (€ di oggi, netto)").fill("700")
+        page.get_by_text("Imposte e bollo (stima)").click()
+        page.get_by_role("button", name="Esegui la simulazione").click()
+        _wait(page, 5000)
+        page.get_by_text("Fase di prelievo", exact=True).first.scroll_into_view_if_needed()
+        page.wait_for_timeout(800)
+        page.mouse.wheel(0, -120)
+        page.wait_for_timeout(600)
+        _shot(page, "10_decumulo")
+
         browser.close()
     return 0
 

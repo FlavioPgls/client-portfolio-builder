@@ -74,6 +74,20 @@ HISTORICAL_EPISODES: dict[str, tuple[str, str]] = {
     "Q4 2018 (28/09/2018 – 24/12/2018)": ("2018-09-28", "2018-12-24"),
 }
 
+# Month-end windows for the extended monthly history (from 2000).
+MONTHLY_EPISODES: dict[str, tuple[str, str]] = {
+    "Bolla dot-com (08/2000 – 09/2002)": ("2000-08-31", "2002-09-30"),
+    "Crisi finanziaria (10/2007 – 02/2009)": ("2007-10-31", "2009-02-28"),
+    "Crisi del debito sovrano (06/2011 – 09/2011)": ("2011-06-30", "2011-09-30"),
+    "Covid (01/2020 – 03/2020)": ("2020-01-31", "2020-03-31"),
+    "Rialzo dei tassi (12/2021 – 09/2022)": ("2021-12-31", "2022-09-30"),
+}
+
+
+def episodes_for(frequency: str) -> dict[str, tuple[str, str]]:
+    """Historical episodes suited to the data frequency ("D" daily, "M" monthly)."""
+    return MONTHLY_EPISODES if frequency == "M" else HISTORICAL_EPISODES
+
 
 def historical_episodes(
     weights: pd.Series, prices: pd.DataFrame, episodes: Mapping[str, tuple[str, str]] | None = None

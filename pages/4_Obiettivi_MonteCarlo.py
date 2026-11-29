@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import numpy as np
 import streamlit as st
 
 from cpb import charts, config, state, ui
@@ -112,6 +113,36 @@ with st.expander("Parametri della simulazione", expanded=True), st.form("goal_fo
         value=int(params["block_months"]),
         help="Blocchi più lunghi preservano di più la dipendenza temporale dei rendimenti.",
     )
+    st.markdown("**Imposte e fase di prelievo (decumulo)**")
+    c7, c8, c9 = st.columns(3)
+    apply_taxes = c7.toggle(
+        "Imposte e bollo (stima)",
+        value=bool(params["apply_taxes"]),
+        help=(
+            "Bollo 0,20% annuo sottratto ai rendimenti; imposta sulle plusvalenze all'aliquota "
+            "media del portafoglio (26%, 12,5% per i titoli di Stato) sul valore finale e sui "
+            "prelievi."
+        ),
+    )
+    index_withdrawals = c7.toggle(
+        "Prelievi rivalutati con l'inflazione",
+        value=bool(params["index_withdrawals"]),
+    )
+    withdrawal_years = c8.slider(
+        "Durata della fase di prelievo (anni, 0 = nessuna)",
+        min_value=0,
+        max_value=40,
+        value=int(params["withdrawal_years"]),
+        help="Inizia alla fine dell'orizzonte di accumulo.",
+    )
+    monthly_withdrawal = c9.number_input(
+        "Prelievo mensile (€ di oggi, netto)",
+        min_value=0.0,
+        max_value=1_000_000.0,
+        value=float(params["monthly_withdrawal"]),
+        step=100.0,
+        format="%.0f",
+    )
     submitted = st.form_submit_button("Esegui la simulazione", type="primary")
 
 if submitted:
@@ -136,6 +167,10 @@ if submitted:
         "haircut": haircut,
         "vol_multiplier": vol_multiplier,
         "block_months": int(block),
+        "apply_taxes": apply_taxes,
+        "index_withdrawals": index_withdrawals,
+        "withdrawal_years": int(withdrawal_years),
+        "monthly_withdrawal": monthly_withdrawal,
     }
     state.set_goal_params(params)
 
@@ -153,8 +188,12 @@ st.caption(
     f"Portafoglio: profilo {profile}{custom_note}"
     f" · {mc.METHODS[cfg.method]} · {fmt_num(cfg.n_paths, 0)} percorsi · scenario "
     f"{params['scenario']} (−{fmt_num(cfg.haircut * 100, 2)} punti annui, volatilità "
-    f"×{fmt_num(cfg.vol_multiplier, 2)}) · storia di {goal_res.history_months} mesi."
+    f"×{fmt_num(cfg.vol_multiplier, 2)}) · storia di {goal_res.history_months} mesi"
+    + (" (storia estesa dal 2000)" if md.is_extended else "")
+    + (f" · imposte stimate al {fmt_pct(cfg.tax_rate)} e bollo" if cfg.tax_rate > 0 else "")
+    + "."
 )
+net = " (netto)" if cfg.tax_rate > 0 else ""
 
 k = st.columns(4)
 k[0].metric(
@@ -173,7 +212,7 @@ k[1].metric(
     border=True,
 )
 k[2].metric(
-    "Mediana finale",
+    f"Mediana finale{net}",
     fmt_eur(res.median_final, 0),
     help="Metà dei percorsi finisce sopra, metà sotto (valore nominale).",
     border=True,
@@ -214,10 +253,18 @@ if cfg.horizon_years <= 2:
 
 real_view = st.toggle("Mostra valori reali (potere d'acquisto di oggi)", value=False)
 pct = res.percentiles_real if real_view else res.percentiles_nominal
-ui.chart(charts.fan_chart(pct, cfg.goal, real=real_view))
+ui.chart(
+    charts.fan_chart(
+        pct,
+        cfg.goal,
+        real=real_view,
+        phase_start_years=cfg.horizon_years if cfg.has_decumulation else None,
+    )
+)
 st.caption(
     "Le fasce mostrano dove cade il patrimonio nel 50% (fascia scura) e nel 90% (fascia chiara) "
     "dei percorsi simulati. Non sono previsioni: sono scenari coerenti con le ipotesi."
+    + (" Il patrimonio nel grafico è lordo delle imposte di liquidazione." if net else "")
 )
 
 ui.chart(charts.final_histogram(res.final_nominal, cfg.goal))
@@ -251,7 +298,51 @@ else:
         f"Per raggiungere {fmt_eur(cfg.goal, 0)} in {cfg.horizon_years} anni con probabilità "
         f"del {fmt_pct(target, 0)} serve un versamento mensile di circa "
         f"**{fmt_eur(goal_res.required_contribution, 0)}** (ricerca numerica per bisezione, "
-        f"obiettivo nominale)."
+        f"obiettivo nominale{', al netto delle imposte' if net else ''})."
+    )
+
+dec = res.decumulation
+if dec is not None:
+    st.markdown("##### Fase di prelievo")
+    d = st.columns(4)
+    d[0].metric(
+        "Patrimonio sufficiente",
+        fmt_pct(dec.success_rate, 0),
+        help="Quota di percorsi in cui il patrimonio non si esaurisce durante i prelievi.",
+        border=True,
+    )
+    d[1].metric(
+        f"Prelievo sostenibile al {fmt_pct(dec.target_probability, 0)}",
+        fmt_eur(dec.sustainable_withdrawal, 0),
+        help="Prelievo mensile netto (in euro di oggi) sostenibile con la probabilità scelta.",
+        border=True,
+    )
+    d[2].metric(
+        "Residuo mediano",
+        fmt_eur(float(np.median(dec.final_real)), 0),
+        help="Alla fine della fase di prelievo, in euro di oggi.",
+        border=True,
+    )
+    depletion = dec.median_depletion_year
+    d[3].metric(
+        "Esaurimento (mediana)",
+        "mai" if not np.isfinite(depletion) else f"dopo {fmt_num(depletion, 1)} anni",
+        help="Anni di prelievo prima dell'esaurimento, nei soli percorsi che si esauriscono.",
+        border=True,
+    )
+    ui.chart(
+        charts.sustainability_curve(dec.thresholds, cfg.monthly_withdrawal, dec.target_probability)
+    )
+    st.caption(
+        "La curva indica, per ogni importo di prelievo mensile (in euro di oggi), la quota di "
+        "scenari in cui il patrimonio dura per tutta la fase di prelievo. Il calcolo è esatto: "
+        "finché il patrimonio è positivo, il suo valore dipende linearmente dal prelievo."
+        + (
+            f" Con le imposte ogni prelievo è maggiorato in media del "
+            f"{fmt_pct(dec.gross_up - 1)} per pagare l'imposta sulla quota di plusvalenza."
+            if net
+            else ""
+        )
     )
 
 with st.expander("Come funziona la simulazione e perché la prudenza"):

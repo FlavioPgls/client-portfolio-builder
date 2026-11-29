@@ -206,3 +206,52 @@ def test_demo_query_param_on_inner_page() -> None:
     _no_errors(at)
     assert at.session_state["cpb_profile"] == "Prudente"
     assert any(m.label == "Valore finale" for m in at.metric)
+
+
+def _extended(page: str, profile: str = "Bilanciato") -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT)
+    at.session_state["cpb_history_mode"] = "extended"
+    at.query_params["profilo"] = profile
+    at.run()
+    at.switch_page(page).run()
+    return at
+
+
+def test_backtest_with_bands_taxes_on_extended_history() -> None:
+    at = _extended("pages/3_Backtest.py")
+    _no_errors(at)
+    assert any("Storia estesa" in i.value for i in at.info)
+    next(s for s in at.selectbox if s.label == "Ribilanciamento").set_value("bands")
+    next(t for t in at.toggle if t.label.startswith("Imposte italiane")).set_value(True)
+    next(b for b in at.button if b.label == "Aggiorna il backtest").click().run()
+    _no_errors(at)
+    params = at.session_state["cpb_bt_params"]
+    assert params["rebalancing"] == "bands" and params["apply_taxes"] is True
+    assert any("valore netto se liquidato" in i.value for i in at.info)
+    assert any("stimate in modo semplificato" in w.value for w in at.warning)
+
+
+def test_goals_with_decumulation_and_taxes() -> None:
+    at = _extended("pages/4_Obiettivi_MonteCarlo.py", "Dinamico")
+    _no_errors(at)
+    next(t for t in at.toggle if t.label.startswith("Imposte e bollo")).set_value(True)
+    next(s for s in at.slider if s.label.startswith("Durata della fase di prelievo")).set_value(25)
+    next(n for n in at.number_input if n.label.startswith("Prelievo mensile")).set_value(900.0)
+    next(b for b in at.button if b.label == "Esegui la simulazione").click().run()
+    _no_errors(at)
+    labels = [m.label for m in at.metric]
+    assert "Patrimonio sufficiente" in labels
+    assert any(lbl.startswith("Prelievo sostenibile") for lbl in labels)
+
+
+def test_advanced_page_extended_episodes_and_report() -> None:
+    at = _extended("pages/7_Analisi_Avanzate.py")
+    _no_errors(at)
+    tables = [df.value for df in at.dataframe]
+    assert any("Episodio" in t.columns and t["Episodio"].str.contains("2007").any() for t in tables)
+    at.switch_page("pages/5_Report_PDF.py").run()
+    next(b for b in at.button if "Genera" in b.label).click().run()
+    _no_errors(at)
+    assert at.session_state["cpb_report_pdf"].startswith(b"%PDF")
+    at.switch_page("pages/6_Metodologia_e_Limiti.py").run()
+    _no_errors(at)

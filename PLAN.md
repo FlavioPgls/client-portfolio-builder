@@ -51,6 +51,7 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Salvataggio/caricamento configurazione JSON
 
 ## Fase 8 — Documentazione finale
-- [ ] README, DEPLOY, `docs/linkedin_post.md`
-- [ ] Pulizia (file inutili, segreti, percorsi assoluti)
-- [ ] Installazione in ambiente pulito, ultimo `ruff` e `pytest`
+- [x] README, DEPLOY, `docs/linkedin_post.md`
+- [x] Pulizia (file inutili, segreti, percorsi assoluti)
+- [x] Installazione in ambiente pulito (`pip install -r requirements-dev.txt`), ultimo `ruff` e `pytest`
+- [x] Verifica dei link diretti alle pagine su server appena avviato (Playwright)

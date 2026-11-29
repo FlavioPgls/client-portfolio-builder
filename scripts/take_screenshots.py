@@ -94,10 +94,17 @@ def main() -> int:
         page.wait_for_timeout(800)
         _shot(page, "06_fan_chart")
 
+        page.get_by_role("link", name="Analisi avanzate").first.click()
+        _wait(page, 3000)
+        page.get_by_role("tab", name="Frontiera efficiente").click()
+        page.wait_for_timeout(2500)
+        _scroll_to_text(page, "Frontiera efficiente su dati storici")
+        _shot(page, "07_frontiera_efficiente")
+
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(f"{base}/Backtest?profilo=Bilanciato")
         _wait(page, 3500)
-        _shot(page, "07_mobile_backtest")
+        _shot(page, "08_mobile_backtest")
 
         browser.close()
     return 0

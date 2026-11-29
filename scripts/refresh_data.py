@@ -1,1 +1,130 @@
-"""Download real market data and refresh the local cache."""
+"""Download real market data and refresh the local cache.
+
+Usage::
+
+    python scripts/refresh_data.py            # update data/cache and data/sample
+    python scripts/refresh_data.py --no-sample  # update only data/cache (git-ignored)
+
+``data/sample`` is the committed snapshot used by the deployed app (Streamlit Community
+Cloud has no persistent cache), so refresh it before publishing and commit the result.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import pandas as pd
+
+from cpb import config
+from cpb.data import (
+    DataMetadata,
+    build_market_data,
+    download_dividends,
+    download_prices,
+    save_prices,
+)
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+logging.getLogger("yfinance").setLevel(logging.ERROR)
+log = logging.getLogger("refresh_data")
+
+
+def _dividend_notes(prices: pd.DataFrame, tickers: dict[str, str]) -> list[str]:
+    """Document how far back the distribution history of distributing ETFs goes."""
+    distributing = {
+        k: t for k, t in tickers.items() if config.INSTRUMENTS[k].distribution == "Distribuzione"
+    }
+    notes: list[str] = []
+    dividends = download_dividends(distributing)
+    common_start = max(prices[c].first_valid_index() for c in prices.columns)
+    for key, ticker in distributing.items():
+        div = dividends.get(key)
+        if div is None or div.empty:
+            notes.append(
+                f"{ticker}: nessuna distribuzione registrata da Yahoo; il prezzo rettificato "
+                "potrebbe sottostimare il rendimento totale."
+            )
+            continue
+        first_div = div.index.min()
+        msg = (
+            f"{ticker}: {len(div)} distribuzioni registrate dal "
+            f"{first_div:%d/%m/%Y} al {div.index.max():%d/%m/%Y}"
+        )
+        if first_div > common_start + pd.Timedelta(days=400):
+            msg += (
+                " — ATTENZIONE: lo storico delle distribuzioni inizia dopo il periodo comune, "
+                "il rendimento totale dei primi anni potrebbe essere sottostimato."
+            )
+        notes.append(msg)
+    return notes
+
+
+def main() -> int:
+    """Download, validate and persist the dataset; return a process exit code."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-sample", action="store_true", help="non aggiornare data/sample")
+    args = parser.parse_args()
+
+    tickers = {k: i.ticker for k, i in config.INSTRUMENTS.items()}
+    log.info("Download di %d strumenti da Yahoo Finance...", len(tickers))
+    prices, errors = download_prices(tickers)
+    if errors:
+        for key, err in errors.items():
+            log.error("%s (%s): %s", config.ASSET_CLASS_LABELS[key], tickers[key], err)
+        log.error(
+            "Download incompleto: cache NON aggiornata. Verifica la connessione o sostituisci "
+            "il ticker in src/cpb/config.py (e registra la scelta in DECISIONS.md)."
+        )
+        return 1
+
+    meta = DataMetadata(
+        source="Yahoo Finance (yfinance)",
+        synthetic=False,
+        updated_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        tickers=tickers,
+    )
+    meta.notes = _dividend_notes(prices, tickers)
+
+    market = build_market_data(prices, meta)  # raises if data are unusable
+    report = market.validation
+    meta.notes += report.messages
+    for jump in report.jumps:
+        meta.notes.append(
+            f"Salto anomalo: {config.ASSET_CLASS_SHORT[jump.asset_class]} il "
+            f"{jump.date:%d/%m/%Y} ({jump.daily_return:+.1%})"
+        )
+
+    save_prices(prices, meta, config.CACHE_DIR)
+    if not args.no_sample:
+        save_prices(prices, meta, config.SAMPLE_DIR)
+
+    print("\nRiepilogo dati")
+    print("-" * 72)
+    for key in config.ASSET_CLASSES:
+        series = prices[key].dropna()
+        print(
+            f"{tickers[key]:<9} {config.ASSET_CLASS_LABELS[key]:<34} "
+            f"{series.index[0]:%d/%m/%Y} → {series.index[-1]:%d/%m/%Y} ({len(series)} gg)"
+        )
+    print("-" * 72)
+    print(f"Periodo comune dal {market.common_start:%d/%m/%Y}")
+    print(
+        f"Finestra di analisi (mesi completi): {market.start:%d/%m/%Y} → {market.end:%d/%m/%Y} "
+        f"({market.n_years:.1f} anni, {len(market.monthly_returns)} mesi)"
+    )
+    print(f"Valori riempiti in avanti: {report.values_forward_filled}")
+    print(f"Righe scartate nell'allineamento: {report.rows_dropped_in_alignment}")
+    print(f"Salti > {config.JUMP_THRESHOLD:.0%}: {len(report.jumps)}")
+    for note in meta.notes:
+        print(f"  • {note}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

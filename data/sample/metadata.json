@@ -1,0 +1,34 @@
+{
+  "source": "Yahoo Finance (yfinance)",
+  "synthetic": false,
+  "updated_at": "2026-11-29T10:16:54+00:00",
+  "tickers": {
+    "eq_global": "SWDA.MI",
+    "eq_em": "EIMI.MI",
+    "bond_gov": "SEGA.MI",
+    "bond_corp": "IEAC.MI",
+    "gold": "SGLD.MI",
+    "cash": "XEON.MI"
+  },
+  "first_dates": {
+    "eq_global": "2009-09-25",
+    "eq_em": "2014-07-24",
+    "bond_gov": "2010-01-18",
+    "bond_corp": "2009-09-28",
+    "gold": "2014-11-28",
+    "cash": "2008-01-02"
+  },
+  "last_dates": {
+    "eq_global": "2026-11-27",
+    "eq_em": "2026-11-27",
+    "bond_gov": "2026-11-27",
+    "bond_corp": "2026-11-27",
+    "gold": "2026-11-27",
+    "cash": "2026-11-27"
+  },
+  "price_field": "Close rettificato per dividendi e split (yfinance auto_adjust=True)",
+  "notes": [
+    "SEGA.MI: 25 distribuzioni registrate dal 25/06/2014 al 16/07/2026",
+    "IEAC.MI: 25 distribuzioni registrate dal 25/06/2014 al 16/07/2026"
+  ]
+}

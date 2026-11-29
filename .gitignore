@@ -26,3 +26,6 @@ data/cache/*
 
 # Streamlit secrets
 .streamlit/secrets.toml
+
+# Local Claude Code config
+.claude/

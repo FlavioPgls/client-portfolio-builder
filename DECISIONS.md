@@ -39,3 +39,24 @@ Formato: data · scelta · motivo · alternative scartate.
 ### 2026-11-29 · Intervalli di volatilità dei profili
 - **Scelta:** intervalli indicativi Prudente 2-5%, Moderato 4-7%, Bilanciato 6-10%, Dinamico 8-13%, Aggressivo 10-16%.
 - **Motivo:** la volatilità storica (mensile, 2014-2026) dei portafogli modello è 4,1% / 5,4% / 7,1% / 9,2% / 11,2%: con gli intervalli iniziali (Dinamico 9-14%, Aggressivo 12-18%) l'Aggressivo sarebbe risultato fuori dal proprio intervallo. Il limite superiore resta più ampio della storia recente per tener conto di regimi di mercato più volatili.
+
+### 2026-11-29 · TER non sottratto di default (niente doppio conteggio)
+- **Scelta:** il motore di backtest supporta il TER pro-rata giornaliero, ma l'opzione è **disattivata di default**; è disponibile in più una "commissione annua aggiuntiva" (es. consulenza) applicata pro-rata sull'intero portafoglio.
+- **Motivo:** i prezzi di mercato degli ETF sono già al netto del TER, che matura ogni giorno nel NAV. Sottrarlo di nuovo sottostimerebbe il rendimento di circa lo 0,1-0,2% annuo. Attivandolo si ottiene una stima volutamente prudenziale.
+- **Alternative scartate:** sottrarre sempre il TER (errore di doppio conteggio).
+
+### 2026-11-29 · Costi di transazione, versamenti e ribilanciamento
+- **Scelta:** i costi (in punti base sul controvalore negoziato) si applicano all'acquisto iniziale, a ogni versamento del PAC (investito ai pesi obiettivo) e alle operazioni di ribilanciamento. Gli eventi avvengono a fine mese; il ribilanciamento è "ad anniversario" (ogni 12/6/3 mesi dalla data di partenza). Le performance usano rendimenti *time-weighted*, quindi i versamenti non le distorcono; il rendimento *money-weighted* (IRR) è mostrato a parte.
+- **Alternative scartate:** ribilanciamento a date di calendario fisse (equivalente, ma meno naturale per un cliente che parte in un mese qualsiasi); costi solo sul ribilanciamento (meno realistico).
+
+### 2026-11-29 · Tasso privo di rischio
+- **Scelta:** default = rendimento annuo composto del monetario euro (XEON) nella stessa finestra di analisi; modificabile dall'utente.
+- **Motivo:** coerenza con l'universo investibile e con il periodo osservato.
+
+### 2026-11-29 · Regole del questionario
+- **Scelta:** due sottopunteggi 0-100 (tolleranza e capacità); il punteggio finale è il minimo dei due, quindi il profilo è il più prudente tra i due. Vincoli prudenziali: orizzonte < 3 anni o liquidità > 50% → max Moderato; orizzonte 3-5 anni o liquidità 20-50% → max Bilanciato; patrimonio concentrato (> 75%) o reddito incerto → max Bilanciato, entrambi → max Moderato; nessuna esperienza → max Bilanciato.
+- **Motivo:** applicare il principio "il profilo finale è il più prudente tra tolleranza e capacità" in modo verificabile e testato. I vincoli aggiuntivi su orizzonte 3-5 anni ed esperienza nulla sono scelte prudenziali documentate.
+
+### 2026-11-29 · Monte Carlo: haircut di default 1 punto e scenari
+- **Scelta:** haircut di default 1,0 punto percentuale annuo sul rendimento medio storico (regolabile 0-4 punti); gli scenari "Prudente / Base / Favorevole" impostano haircut 2,5 / 1,0 / 0 punti e moltiplicatore di volatilità 1,2 / 1,0 / 1,0. La versione "normale multivariata" estrae direttamente il rendimento del portafoglio da N(w'μ, w'Σw), matematicamente equivalente a estrarre i singoli asset con pesi costanti.
+- **Motivo:** il periodo 2014-2026 è stato molto favorevole per azioni globali (CAGR 11,9%) e oro (11,3%) e sfavorevole per i governativi euro (circa 0%): un unico haircut è una correzione semplice e trasparente, ma imperfetta. Per i portafogli molto obbligazionari può risultare persino conservativo, perché i rendimenti obbligazionari attuali sono più alti della media del periodo. Il limite è dichiarato nella pagina Metodologia.

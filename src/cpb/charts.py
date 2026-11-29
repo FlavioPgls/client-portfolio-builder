@@ -65,6 +65,7 @@ def _layout(
     legend: bool = True,
 ) -> go.Figure:
     """Apply the house style: title, axes, legend, source note, Italian separators."""
+    bottom = 92 if x_title else 70
     fig.update_layout(
         title={"text": title, "x": 0.0, "xanchor": "left", "font": {"size": 16, "color": INK}},
         font={"family": FONT, "size": 13, "color": INK},
@@ -72,7 +73,7 @@ def _layout(
         plot_bgcolor=SURFACE,
         separators=PLOTLY_SEPARATORS,
         height=height,
-        margin={"l": 60, "r": 24, "t": 64, "b": 72},
+        margin={"l": 60, "r": 24, "t": 64, "b": bottom},
         showlegend=legend,
         legend={
             "orientation": "h",
@@ -107,7 +108,8 @@ def _layout(
             xref="paper",
             yref="paper",
             x=0.0,
-            y=-0.2,
+            y=0.0,
+            yshift=-(bottom - 18),
             xanchor="left",
             yanchor="top",
             showarrow=False,
@@ -339,7 +341,7 @@ def contribution_chart(table: pd.DataFrame, source: str = config.DATA_SOURCE_NOT
     )
     fig.update_xaxes(tickformat=",.0f", zeroline=True, zerolinecolor=AXIS)
     fig.update_yaxes(gridcolor=SURFACE)
-    fig.update_layout(margin={"l": 10, "r": 90, "t": 56, "b": 72})
+    fig.update_layout(margin={"l": 10, "r": 90, "t": 56, "b": 92})
     return fig
 
 
@@ -509,9 +511,16 @@ def stress_chart(impacts: pd.Series, title: str = "Impatto stimato degli shock")
         height=120 + 52 * len(s),
         x_title="Variazione del valore del portafoglio",
     )
-    fig.update_xaxes(tickformat=".0%", zeroline=True, zerolinecolor=AXIS)
+    lo, hi = min(0.0, float(s.min())), max(0.0, float(s.max()))
+    pad = 0.3 * max(hi - lo, 0.01)
+    fig.update_xaxes(
+        tickformat=".0%",
+        zeroline=True,
+        zerolinecolor=AXIS,
+        range=[lo - pad if lo < 0 else -0.005, hi + pad if hi > 0 else 0.005],
+    )
     fig.update_yaxes(gridcolor=SURFACE)
-    fig.update_layout(margin={"l": 10, "r": 70, "t": 56, "b": 72})
+    fig.update_layout(margin={"l": 10, "r": 40, "t": 56, "b": 92})
     return fig
 
 

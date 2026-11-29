@@ -77,3 +77,8 @@ Formato: data · scelta · motivo · alternative scartate.
 ### 2026-11-29 · Link dimostrativi e screenshot
 - **Scelta:** il parametro `?profilo=Bilanciato` (o altro profilo) nell'URL attiva subito un profilo modello, così un recruiter può aprire direttamente backtest o simulazione senza compilare il questionario. Gli screenshot sono generati con Playwright usando il Chrome installato (`scripts/take_screenshots.py`); Playwright non è tra le dipendenze del progetto.
 - **Alternative scartate:** obbligare sempre al questionario (più attrito per chi visita il portfolio); scaricare Chromium per Playwright (non necessario con Chrome presente).
+
+### 2026-11-29 · Funzioni stretch in una pagina dedicata
+- **Scelta:** stress test (parametrici e storici), frontiera efficiente e confronto tra profili sono nella pagina "Analisi avanzate" (`pages/7_Analisi_Avanzate.py`); scenari di mercato del Monte Carlo e salvataggio/caricamento JSON sono integrati nelle pagine Obiettivi, Report e Home.
+- **Motivo:** mantenere lineare il flusso principale (profilo → portafoglio → backtest → obiettivi → report) e separare gli strumenti di approfondimento.
+- **Nota sulla frontiera:** su dati 2014-2026 l'ottimizzazione in-sample porta il portafoglio "Bilanciato" a circa 40% azioni globali, 35% oro e 25% monetario, senza obbligazioni. Il risultato è mostrato volutamente come esempio dei limiti dell'ottimizzazione su dati storici, non come raccomandazione.

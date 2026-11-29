@@ -44,11 +44,11 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Screenshot in `docs/screenshots/` (Playwright con Chrome installato, `scripts/take_screenshots.py`)
 
 ## Fase 7 — STRETCH
-- [ ] Stress test parametrici
-- [ ] Frontiera efficiente (long-only, min/max per classe)
-- [ ] Confronto tra due profili
-- [ ] Scenari di mercato nel Monte Carlo
-- [ ] Salvataggio/caricamento configurazione JSON
+- [x] Stress test parametrici (+ episodi storici reali)
+- [x] Frontiera efficiente (long-only, min/max per classe)
+- [x] Confronto tra due profili
+- [x] Scenari di mercato nel Monte Carlo
+- [x] Salvataggio/caricamento configurazione JSON
 
 ## Fase 8 — Documentazione finale
 - [ ] README, DEPLOY, `docs/linkedin_post.md`

@@ -189,3 +189,10 @@ def test_missing_data_falls_back_to_labelled_synthetic(
     finally:
         st.cache_resource.clear()
         st.cache_data.clear()
+
+
+def test_advanced_page() -> None:
+    at = _with_profile("pages/7_Analisi_Avanzate.py", "Moderato")
+    _no_errors(at)
+    assert any("Limiti dell'ottimizzazione" in w.value for w in at.warning)
+    assert len(at.dataframe) >= 4

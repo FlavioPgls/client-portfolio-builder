@@ -215,8 +215,15 @@ with tabs[5]:
   per l'ETC sull'oro), rischio emittente, eventi estremi fuori campione.
 - **Dati pubblici**: Yahoo Finance può contenere errori o prezzi mancanti; i controlli
   automatici riducono ma non eliminano il rischio.
-- **Ottimizzazione** (analisi avanzate): i pesi ottimi su dati storici sono instabili e
-  sensibili alle stime dei rendimenti attesi.
+- **Ottimizzazione** (analisi avanzate): frontiera di Markowitz su medie e covarianze
+  storiche, solo posizioni lunghe e pesi min/max per classe. I pesi ottimi su dati storici
+  sono instabili e sensibili alle stime dei rendimenti attesi: nel periodo analizzato
+  l'ottimizzatore concentra il portafoglio su oro e azioni globali ed elimina le obbligazioni.
+- **Stress test** (analisi avanzate): shock istantanei ipotetici; l'impatto sulle
+  obbligazioni usa la durata modificata (ΔP/P ≈ −durata × Δtasso) con durate ipotetiche di
+  7 anni (governativi) e 4,5 anni (corporate), senza convessità. Gli episodi storici
+  riapplicano i rendimenti reali di finestre passate (Covid 2020, rialzo dei tassi 2022,
+  fine 2018) con pesi fermi durante l'episodio.
 - **Nessuna imposta** e nessun costo di consulenza nel default.
 """
     )

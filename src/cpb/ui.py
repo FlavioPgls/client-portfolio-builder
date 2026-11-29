@@ -39,9 +39,45 @@ h1, h2, h3 { color: #1F3A5F; letter-spacing: -0.01em; }
 """
 
 
+NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
+    ("home", "Home", ":material/home:"),
+    ("profiling", "Profilazione", ":material/person_search:"),
+    ("portfolio", "Portafoglio", ":material/pie_chart:"),
+    ("backtest", "Backtest", ":material/show_chart:"),
+    ("goals", "Obiettivi e Monte Carlo", ":material/flag:"),
+    ("advanced", "Analisi avanzate", ":material/science:"),
+    ("report", "Report PDF", ":material/picture_as_pdf:"),
+    ("methodology", "Metodologia e limiti", ":material/menu_book:"),
+)
+
+
 def apply_style() -> None:
     """Inject the small CSS layer on top of the Streamlit theme."""
     st.markdown(_CSS, unsafe_allow_html=True)
+
+
+def setup_page(title: str) -> None:
+    """Common set-up, to call first in every page (and in ``app.py``).
+
+    Streamlit's native multipage mode runs each file in ``pages/`` directly (also when a
+    visitor opens a deep link), so every page configures itself: page config, CSS,
+    sidebar navigation with Italian labels and icons, demo profile from the URL
+    (``?profilo=Bilanciato``) and the status box.
+    """
+    st.set_page_config(
+        page_title=f"{title} · {config.APP_NAME}" if title != "Home" else config.APP_NAME,
+        page_icon=":material/account_balance:",
+        layout="wide",
+    )
+    apply_style()
+    demo = st.query_params.get("profilo")
+    if demo in config.PROFILES and state.profile() is None:
+        state.set_profile(demo)
+    with st.sidebar:
+        for key, label, icon in NAV_ITEMS:
+            st.page_link(PAGES[key], label=label, icon=icon)
+        st.divider()
+    sidebar_status()
 
 
 PLOTLY_CONFIG = {
@@ -127,8 +163,18 @@ def disclaimer(compact: bool = False) -> None:
 # Guards
 # ---------------------------------------------------------------------------
 def require_profile() -> str:
-    """Return the active profile or stop the page with a friendly message and links."""
+    """Return the active profile or stop the page with a friendly message and links.
+
+    A demo link such as ``/Backtest?profilo=Bilanciato`` activates a model profile for a
+    new session (query parameters are read here, inside the page, where they are always
+    available).
+    """
     name = state.profile()
+    if name is None:
+        demo = st.query_params.get("profilo")
+        if demo in config.PROFILES:
+            state.set_profile(demo)
+            name = demo
     if name is not None:
         return name
     st.info(

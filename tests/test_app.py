@@ -196,3 +196,13 @@ def test_advanced_page() -> None:
     _no_errors(at)
     assert any("Limiti dell'ottimizzazione" in w.value for w in at.warning)
     assert len(at.dataframe) >= 4
+
+
+def test_demo_query_param_on_inner_page() -> None:
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT)
+    at.run()
+    at.query_params["profilo"] = "Prudente"
+    at.switch_page("pages/3_Backtest.py").run()
+    _no_errors(at)
+    assert at.session_state["cpb_profile"] == "Prudente"
+    assert any(m.label == "Valore finale" for m in at.metric)

@@ -13,6 +13,7 @@ import streamlit as st
 from cpb import config, profiling, state, ui
 from cpb.formatting import fmt_num, fmt_pct
 
+ui.setup_page("Profilazione")
 ui.page_header(
     "Profilazione del cliente",
     "Otto domande per stimare tolleranza al rischio e capacità di sostenere perdite.",
@@ -60,6 +61,7 @@ if submitted:
         )
     else:
         state.set_questionnaire(chosen, profiling.evaluate(chosen))
+        st.rerun()  # refresh the sidebar status with the new profile
 
 result = state.profile_result()
 if result is None:
@@ -135,6 +137,7 @@ selected = st.selectbox(
 )
 if selected != current:
     state.set_profile(selected)
+    st.rerun()
 warning = profiling.override_warning(result.final_profile, selected)
 if warning:
     if profiling.profile_index(selected) > profiling.profile_index(result.final_profile):

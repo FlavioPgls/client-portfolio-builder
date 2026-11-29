@@ -14,6 +14,7 @@ from cpb import montecarlo as mc
 from cpb.analysis import plain_language_summary
 from cpb.formatting import fmt_eur, fmt_num, fmt_pct
 
+ui.setup_page("Obiettivi e Monte Carlo")
 ui.page_header(
     "Obiettivi e simulazione Monte Carlo",
     "Quanto è probabile raggiungere l'obiettivo, con quali versamenti e in quanto tempo.",

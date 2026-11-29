@@ -14,6 +14,7 @@ from cpb import analysis, charts, config, metrics, state, ui
 from cpb.backtest import contribution_table
 from cpb.formatting import fmt_date, fmt_eur, fmt_num, fmt_pct, fmt_pp
 
+ui.setup_page("Backtest")
 ui.page_header(
     "Backtest storico",
     "Come si sarebbe comportato il portafoglio nel passato, al netto dei costi di transazione.",

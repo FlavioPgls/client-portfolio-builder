@@ -14,6 +14,7 @@ from cpb import config, state, ui
 from cpb.formatting import fmt_date, fmt_eur, fmt_pct
 from cpb.report import ReportInputs, build_report
 
+ui.setup_page("Report PDF")
 ui.page_header(
     "Report PDF per il cliente",
     "Un documento di 5-6 pagine con profilo, portafoglio, backtest, obiettivi e rischi.",

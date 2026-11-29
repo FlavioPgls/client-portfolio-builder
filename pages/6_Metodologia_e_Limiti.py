@@ -13,6 +13,7 @@ import streamlit as st
 from cpb import config, profiling, ui
 from cpb.formatting import fmt_date, fmt_pct, fmt_years
 
+ui.setup_page("Metodologia e limiti")
 ui.page_header(
     "Metodologia e limiti",
     "Fonti, formule e ipotesi: che cosa calcola l'app e che cosa non può dire.",

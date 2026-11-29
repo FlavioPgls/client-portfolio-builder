@@ -11,13 +11,6 @@ import streamlit as st
 
 from cpb import client_config, config, state, ui
 
-st.set_page_config(
-    page_title=config.APP_NAME,
-    page_icon=":material/account_balance:",
-    layout="wide",
-    initial_sidebar_state="auto",
-)
-
 
 def home() -> None:
     """Landing page: what the app does, where to start, disclaimer."""
@@ -74,7 +67,11 @@ def home() -> None:
                 st.warning(problem)
             if cfg is not None and st.button("Ripristina configurazione"):
                 state.import_config(cfg)
-                st.success("Configurazione ripristinata.")
+                st.session_state["cpb_flash"] = "Configurazione ripristinata."
+                st.rerun()
+    flash = st.session_state.pop("cpb_flash", None)
+    if flash:
+        st.success(flash)
 
     st.caption(
         f"Progetto dimostrativo realizzato da [{config.AUTHOR}]({config.AUTHOR_LINKEDIN}). "
@@ -82,30 +79,5 @@ def home() -> None:
     )
 
 
-pages = [
-    st.Page(home, title="Home", icon=":material/home:", default=True),
-    st.Page(ui.PAGES["profiling"], title="Profilazione", icon=":material/person_search:"),
-    st.Page(ui.PAGES["portfolio"], title="Portafoglio", icon=":material/pie_chart:"),
-    st.Page(ui.PAGES["backtest"], title="Backtest", icon=":material/show_chart:"),
-    st.Page(ui.PAGES["goals"], title="Obiettivi e Monte Carlo", icon=":material/flag:"),
-    st.Page(ui.PAGES["report"], title="Report PDF", icon=":material/picture_as_pdf:"),
-    st.Page(ui.PAGES["methodology"], title="Metodologia e limiti", icon=":material/menu_book:"),
-]
-if (Path(__file__).resolve().parent / ui.PAGES["advanced"]).exists():
-    pages.insert(
-        5, st.Page(ui.PAGES["advanced"], title="Analisi avanzate", icon=":material/science:")
-    )
-
-# Shareable demo links: ?profilo=Bilanciato pre-selects a model profile for a new session.
-demo_profile = st.query_params.get("profilo")
-if demo_profile in config.PROFILES and state.profile() is None:
-    state.set_profile(demo_profile)
-
-navigation = st.navigation(pages)
-ui.apply_style()
-try:
-    navigation.run()
-finally:
-    # Rendered after the page so that it reflects changes made by the page itself
-    # (e.g. a profile just computed); runs also when a page calls st.stop().
-    ui.sidebar_status()
+ui.setup_page("Home")
+home()

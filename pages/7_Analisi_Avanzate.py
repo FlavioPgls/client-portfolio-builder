@@ -14,6 +14,7 @@ from cpb import advanced, charts, config, state, ui
 from cpb import portfolio as pf
 from cpb.formatting import fmt_eur, fmt_num, fmt_pct
 
+ui.setup_page("Analisi avanzate")
 ui.page_header(
     "Analisi avanzate",
     "Stress test, frontiera efficiente e confronto tra profili: strumenti per ragionare sul "

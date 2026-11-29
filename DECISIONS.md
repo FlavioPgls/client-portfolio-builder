@@ -61,9 +61,10 @@ Formato: data · scelta · motivo · alternative scartate.
 - **Scelta:** haircut di default 1,0 punto percentuale annuo sul rendimento medio storico (regolabile 0-4 punti); gli scenari "Prudente / Base / Favorevole" impostano haircut 2,5 / 1,0 / 0 punti e moltiplicatore di volatilità 1,2 / 1,0 / 1,0. La versione "normale multivariata" estrae direttamente il rendimento del portafoglio da N(w'μ, w'Σw), matematicamente equivalente a estrarre i singoli asset con pesi costanti.
 - **Motivo:** il periodo 2014-2026 è stato molto favorevole per azioni globali (CAGR 11,9%) e oro (11,3%) e sfavorevole per i governativi euro (circa 0%): un unico haircut è una correzione semplice e trasparente, ma imperfetta. Per i portafogli molto obbligazionari può risultare persino conservativo, perché i rendimenti obbligazionari attuali sono più alti della media del periodo. Il limite è dichiarato nella pagina Metodologia.
 
-### 2026-11-29 · Navigazione con `st.navigation`
-- **Scelta:** le pagine restano file in `pages/`, ma sono registrate in `app.py` con `st.navigation` / `st.Page`, così la barra laterale mostra titoli e icone in italiano ("Home", "Profilazione"…) invece dei nomi dei file.
-- **Alternative scartate:** scoperta automatica della cartella `pages/` (etichette meno curate, "app" come prima voce).
+### 2026-11-29 · Navigazione: multipagina nativa con menu personalizzato
+- **Scelta:** le pagine restano file in `pages/` (struttura richiesta) ed è usata la multipagina nativa di Streamlit; il menu automatico è nascosto (`client.showSidebarNavigation = false`) e ogni pagina chiama `ui.setup_page()`, che disegna un menu con etichette e icone in italiano (`st.page_link`), applica tema e stato in barra laterale e legge il link dimostrativo `?profilo=`.
+- **Motivo:** una prima versione usava `st.navigation` in `app.py`. Verificando nel sorgente di Streamlit 1.67 (`PagesManager.uses_pages_directory`) è emerso che, se esiste la cartella `pages/`, il primo accesso diretto a una sottopagina dopo un avvio del server esegue il file della pagina senza passare da `app.py`: menu, stile e stato sparivano. È lo scenario tipico su Streamlit Community Cloud dopo un periodo di inattività, quando un visitatore apre un link diretto. Verificato con Playwright su un server appena avviato: con la soluzione attuale i link diretti funzionano.
+- **Alternative scartate:** rinominare `pages/` (avrebbe risolto, ma violando la struttura richiesta); intervenire su API interne di Streamlit (fragile).
 
 ### 2026-11-29 · Report PDF con fpdf2 e grafici matplotlib
 - **Scelta:** `fpdf2` per l'impaginazione e `matplotlib` per i grafici statici; font DejaVu Sans (già incluso in matplotlib) per gestire "€" e lettere accentate senza file aggiuntivi.

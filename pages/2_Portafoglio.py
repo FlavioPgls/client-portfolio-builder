@@ -14,6 +14,7 @@ from cpb import charts, config, state, ui
 from cpb import portfolio as pf
 from cpb.formatting import fmt_pct
 
+ui.setup_page("Portafoglio")
 ui.page_header(
     "Portafoglio proposto",
     "Portafoglio modello di ETF UCITS in euro coerente con il profilo di rischio.",

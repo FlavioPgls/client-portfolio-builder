@@ -287,6 +287,7 @@ REBALANCING_OPTIONS: Final[dict[str, str]] = {
     "annual": "Annuale",
     "semiannual": "Semestrale",
     "quarterly": "Trimestrale",
+    "bands": "A bande di tolleranza",
 }
 
 DEFAULT_INITIAL_CAPITAL: Final[float] = 100_000.0

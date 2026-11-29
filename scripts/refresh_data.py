@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pandas as pd
 
-from cpb import config
+from cpb import config, history
 from cpb.data import (
     DataMetadata,
     build_market_data,
@@ -123,7 +123,38 @@ def main() -> int:
     print(f"Salti > {config.JUMP_THRESHOLD:.0%}: {len(report.jumps)}")
     for note in meta.notes:
         print(f"  • {note}")
+
+    _refresh_extended_history(prices, meta, sample=not args.no_sample)
     return 0
+
+
+def _refresh_extended_history(prices: pd.DataFrame, meta: DataMetadata, sample: bool) -> None:
+    """Download index proxies (Yahoo, ECB, OECD/FRED) for the history from 2000."""
+    log.info("Download delle fonti per la storia estesa (indici e proxy)...")
+    sources, errors = history.download_proxy_sources()
+    if errors:
+        for key, err in errors.items():
+            log.error("Proxy %s: %s", key, err)
+        log.error("Storia estesa NON aggiornata: restano in uso le fonti salvate in precedenza.")
+        return
+    extended = history.build_extended_market_data(prices, meta, sources)
+    history.save_proxies(sources, config.CACHE_DIR)
+    if sample:
+        history.save_proxies(sources, config.SAMPLE_DIR)
+    info = history.extended_info(extended)
+    assert info is not None
+    print("\nStoria estesa (mensile)")
+    print("-" * 72)
+    print(
+        f"Dal {extended.start:%d/%m/%Y} al {extended.end:%d/%m/%Y} "
+        f"({len(extended.monthly_returns)} mesi)"
+    )
+    for s in info.splices:
+        print(
+            f"{config.ASSET_CLASS_SHORT[s.asset_class]:<14} ETF dal {s.etf_from:<8} "
+            f"correlazione {s.correlation:.2f}  tracking error {s.tracking_error:.1%}  "
+            f"differenza annua {s.return_gap:+.1%}"
+        )
 
 
 if __name__ == "__main__":

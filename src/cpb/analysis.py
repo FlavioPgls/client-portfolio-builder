@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from cpb import config, metrics
+from cpb import config, metrics, taxes
 from cpb import montecarlo as mc
 from cpb.backtest import BacktestConfig, BacktestResult, benchmark_weights, run_backtest
 from cpb.data import MarketData
@@ -28,6 +28,8 @@ BACKTEST_DEFAULTS: dict[str, Any] = {
     "extra_fee": 0.0,
     "benchmark": "60/40 Az. Globale / Gov. Euro",
     "rf": None,  # None -> money-market CAGR over the window
+    "band_threshold": 0.05,
+    "apply_taxes": False,  # simplified Italian taxes + stamp duty
 }
 
 GOAL_DEFAULTS: dict[str, Any] = {
@@ -43,6 +45,10 @@ GOAL_DEFAULTS: dict[str, Any] = {
     "scenario": "Base",
     "target_probability": 0.70,
     "n_paths": config.MC_DEFAULT_PATHS,
+    "withdrawal_years": 0,
+    "monthly_withdrawal": 0.0,
+    "index_withdrawals": True,
+    "apply_taxes": False,
 }
 
 
@@ -77,6 +83,9 @@ def _backtest_config(weights: pd.Series, p: Mapping[str, Any]) -> BacktestConfig
         apply_ter=bool(p["apply_ter"]),
         extra_annual_fee=float(p["extra_fee"]),
         monthly_contribution=float(p["monthly_contribution"]),
+        band_threshold=float(p["band_threshold"]),
+        apply_taxes=bool(p["apply_taxes"]),
+        stamp_duty_rate=taxes.STAMP_DUTY_RATE if p["apply_taxes"] else 0.0,
     )
 
 
@@ -139,6 +148,15 @@ def _metric_rows(
         ("Mesi positivi", s.positive_months, fmt_pct(s.positive_months, 0)),
         ("Costi di transazione totali", r.total_costs, fmt_eur(r.total_costs, 0)),
         ("Commissioni totali (TER / consulenza)", r.total_fees, fmt_eur(r.total_fees, 0)),
+        ("Imposte pagate sui ribilanciamenti", r.total_taxes, fmt_eur(r.total_taxes, 0)),
+        ("Imposta di bollo pagata", r.total_stamp_duty, fmt_eur(r.total_stamp_duty, 0)),
+        ("Imposte stimate alla liquidazione", r.liquidation_tax, fmt_eur(r.liquidation_tax, 0)),
+        (
+            "Valore netto se liquidato",
+            r.net_liquidation_value,
+            fmt_eur(r.net_liquidation_value, 0),
+        ),
+        ("Numero di ribilanciamenti", r.n_rebalances, str(r.n_rebalances)),
         ("Turnover annuo medio", r.annual_turnover, fmt_pct(r.annual_turnover)),
     ]
 
@@ -194,9 +212,17 @@ class GoalAnalysis:
     history_months: int
 
 
-def goal_config(params: Mapping[str, Any]) -> mc.MonteCarloConfig:
-    """Build a ``MonteCarloConfig`` from a parameter dictionary (defaults filled in)."""
+def goal_config(params: Mapping[str, Any], weights: pd.Series | None = None) -> mc.MonteCarloConfig:
+    """Build a ``MonteCarloConfig`` from a parameter dictionary (defaults filled in).
+
+    With ``apply_taxes`` the effective gain tax rate is the weighted average of the
+    instruments' rates (26% / 12.5%) and the stamp duty is 0.20% a year.
+    """
     p = {**GOAL_DEFAULTS, **params}
+    apply = bool(p["apply_taxes"])
+    rate = taxes.blended_rate(weights.to_dict()) if apply and weights is not None else 0.0
+    if apply and weights is None:
+        rate = taxes.CAPITAL_GAINS_RATE
     return mc.MonteCarloConfig(
         initial_capital=float(p["initial_capital"]),
         monthly_contribution=float(p["monthly_contribution"]),
@@ -208,6 +234,11 @@ def goal_config(params: Mapping[str, Any]) -> mc.MonteCarloConfig:
         block_months=int(p["block_months"]),
         haircut=float(p["haircut"]),
         vol_multiplier=float(p["vol_multiplier"]),
+        withdrawal_years=int(p["withdrawal_years"]),
+        monthly_withdrawal=float(p["monthly_withdrawal"]),
+        index_withdrawals=bool(p["index_withdrawals"]),
+        tax_rate=rate,
+        stamp_duty_rate=taxes.STAMP_DUTY_RATE if apply else 0.0,
     )
 
 
@@ -216,17 +247,22 @@ def run_goal_analysis(
 ) -> GoalAnalysis:
     """Run the simulation, the sensitivity grid and the required-contribution search."""
     p = {**GOAL_DEFAULTS, **(params or {})}
-    cfg = goal_config(p)
+    cfg = goal_config(p, weights)
     history = mc.portfolio_monthly_returns(md.monthly_returns, weights)
     contributions, horizons = mc.default_grid(cfg)
     extra = max(0, max(horizons) - cfg.horizon_years) * config.MONTHS_PER_YEAR
-    result = mc.run_simulation(history, cfg, extra_months=extra)
-    grid = mc.sensitivity_grid(
-        result.returns, cfg.initial_capital, contributions, horizons, cfg.goal
-    )
     target = float(p["target_probability"])
+    result = mc.run_simulation(history, cfg, extra_months=extra, target_probability=target)
+    grid = mc.sensitivity_grid(
+        result.returns,
+        cfg.initial_capital,
+        contributions,
+        horizons,
+        cfg.goal,
+        tax_rate=cfg.tax_rate,
+    )
     required = mc.required_contribution(
-        result.returns, cfg.initial_capital, cfg.months, cfg.goal, target
+        result.returns, cfg.initial_capital, cfg.months, cfg.goal, target, tax_rate=cfg.tax_rate
     )
     return GoalAnalysis(
         result=result,
@@ -255,6 +291,11 @@ def plain_language_summary(goal: GoalAnalysis) -> list[str]:
         "Nel 5% dei casi peggiori il patrimonio finale è in media "
         f"{fmt_eur(r.expected_shortfall, 0)}.",
     ]
+    if cfg.tax_rate > 0:
+        lines.append(
+            f"I valori finali sono al netto di un'imposta stimata del {fmt_pct(cfg.tax_rate)} "
+            "sulle plusvalenze e del bollo dello 0,20% annuo (stima semplificata)."
+        )
     if goal.required_contribution is None:
         lines.append(
             f"Con questo portafoglio e questo orizzonte l'obiettivo non è raggiungibile con una "
@@ -271,4 +312,49 @@ def plain_language_summary(goal: GoalAnalysis) -> list[str]:
             f"{fmt_pct(goal.target_probability, 0)} servirebbe un versamento mensile di circa "
             f"{fmt_eur(goal.required_contribution, 0)}."
         )
+    dec = r.decumulation
+    if dec is not None:
+        indexed = " rivalutati con l'inflazione" if cfg.index_withdrawals else ""
+        lines.append(
+            f"Nella fase di prelievo ({cfg.withdrawal_years} anni, "
+            f"{fmt_eur(cfg.monthly_withdrawal, 0)} al mese di oggi{indexed}) il patrimonio "
+            f"non si esaurisce nel {fmt_pct(dec.success_rate, 0)} dei casi."
+        )
+        lines.append(
+            f"Il prelievo mensile sostenibile con probabilità del "
+            f"{fmt_pct(dec.target_probability, 0)} è di circa "
+            f"{fmt_eur(dec.sustainable_withdrawal, 0)} (in euro di oggi)."
+        )
+        if dec.success_rate < 1 and np.isfinite(dec.median_depletion_year):
+            lines.append(
+                "Nei casi in cui il patrimonio si esaurisce, questo avviene in mediana dopo "
+                f"{fmt_num(dec.median_depletion_year, 1)} anni di prelievi."
+            )
     return lines
+
+
+def rebalancing_comparison(
+    md: MarketData, weights: pd.Series, params: Mapping[str, Any] | None = None
+) -> pd.DataFrame:
+    """Compare rebalancing rules with otherwise identical parameters (raw values)."""
+    p = {**BACKTEST_DEFAULTS, **(params or {})}
+    rf = default_risk_free(md) if p["rf"] is None else float(p["rf"])
+    rows = []
+    for key, label in config.REBALANCING_OPTIONS.items():
+        cfg = _backtest_config(weights, {**p, "rebalancing": key})
+        res = run_backtest(md.prices, cfg)
+        summ = metrics.summarize(res.twr_index, res.monthly_returns, rf)
+        if key == "bands":
+            label = f"{label} (±{fmt_num(cfg.band_threshold * 100, 0)} pp)"
+        rows.append(
+            {
+                "Regola": label,
+                "Ribilanciamenti": res.n_rebalances,
+                "CAGR": summ.cagr,
+                "Volatilità": summ.volatility,
+                "Max drawdown": summ.drawdown.max_drawdown,
+                "Costi + imposte pagate": res.total_costs + res.total_taxes,
+                "Valore netto se liquidato": res.net_liquidation_value,
+            }
+        )
+    return pd.DataFrame(rows)

@@ -16,8 +16,16 @@ Mechanics
   (``apply_ter=False``) to avoid double counting; it can be switched on as a conservative
   stress. ``extra_annual_fee`` models an additional charge on the whole portfolio (e.g. an
   advisory fee).
+* **Tolerance bands** (``rebalancing="bands"``): at every month end the weights are
+  checked and the portfolio is rebalanced only if one of them deviates from its target by
+  more than ``band_threshold`` (absolute, e.g. 5 percentage points).
+* **Italian taxes** (optional, see ``taxes.py``): gains realised by rebalancing sales are
+  taxed immediately (regime amministrato) with average-cost basis; the tax is paid from the
+  portfolio. The tax that would be due on liquidation is reported separately. The
+  **imposta di bollo** is charged pro-rata at each year end and on the last day.
 * Performance is measured with **time-weighted returns** (contributions excluded):
-  ``r_t = (V_t - F_t) / V_{t-1} - 1``.
+  ``r_t = (V_t - F_t) / V_{t-1} - 1``. Costs, fees, taxes and stamp duty paid from the
+  portfolio reduce it.
 """
 
 from __future__ import annotations
@@ -28,12 +36,14 @@ import numpy as np
 import pandas as pd
 
 from cpb import config
+from cpb.taxes import TaxLedger
 
 REBALANCE_EVERY_MONTHS: dict[str, int | None] = {
     "none": None,
     "annual": 12,
     "semiannual": 6,
     "quarterly": 3,
+    "bands": None,  # checked monthly, see band_threshold
 }
 
 
@@ -49,6 +59,9 @@ class BacktestConfig:
         apply_ter: Deduct each instrument's TER (already embedded in ETF prices).
         extra_annual_fee: Additional annual fee on the whole portfolio (decimal).
         monthly_contribution: Amount added at each month end (PAC), invested at target.
+        band_threshold: Absolute weight deviation that triggers a rebalance in "bands" mode.
+        apply_taxes: Apply simplified Italian capital-gains taxation to realised gains.
+        stamp_duty_rate: Annual stamp duty on portfolio value (0.002 = 0.20%), 0 = none.
     """
 
     weights: pd.Series
@@ -58,6 +71,9 @@ class BacktestConfig:
     apply_ter: bool = False
     extra_annual_fee: float = 0.0
     monthly_contribution: float = 0.0
+    band_threshold: float = 0.05
+    apply_taxes: bool = False
+    stamp_duty_rate: float = 0.0
 
     def __post_init__(self) -> None:
         if self.rebalancing not in REBALANCE_EVERY_MONTHS:
@@ -68,6 +84,10 @@ class BacktestConfig:
             raise ValueError("Il versamento mensile non può essere negativo")
         if self.transaction_cost_bps < 0 or self.extra_annual_fee < 0:
             raise ValueError("Costi e commissioni non possono essere negativi")
+        if self.stamp_duty_rate < 0:
+            raise ValueError("L'imposta di bollo non può essere negativa")
+        if not 0 < self.band_threshold < 1:
+            raise ValueError("La banda di tolleranza deve essere tra 0% e 100%")
         w = self.weights
         if (w < -1e-9).any() or abs(float(w.sum()) - 1.0) > 1e-6:
             raise ValueError("I pesi devono essere non negativi e sommare a 100%")
@@ -90,6 +110,11 @@ class BacktestResult:
     rebalance_dates: list[pd.Timestamp] = field(default_factory=list)
     rebalance_traded: float = 0.0
     config: BacktestConfig | None = None
+    taxes: pd.Series | None = None
+    stamp_duty: pd.Series | None = None
+    cost_basis: pd.Series | None = None
+    liquidation_tax: float = 0.0
+    loss_carryforward: float = 0.0
 
     @property
     def weights(self) -> pd.DataFrame:
@@ -117,6 +142,26 @@ class BacktestResult:
         return float(self.fees.sum())
 
     @property
+    def total_taxes(self) -> float:
+        """Capital-gains taxes paid during the backtest (excluding liquidation)."""
+        return 0.0 if self.taxes is None else float(self.taxes.sum())
+
+    @property
+    def total_stamp_duty(self) -> float:
+        """Stamp duty paid (euro)."""
+        return 0.0 if self.stamp_duty is None else float(self.stamp_duty.sum())
+
+    @property
+    def net_liquidation_value(self) -> float:
+        """Final value minus the tax that a full liquidation would trigger."""
+        return self.final_value - self.liquidation_tax
+
+    @property
+    def n_rebalances(self) -> int:
+        """Number of rebalancing operations performed."""
+        return len(self.rebalance_dates)
+
+    @property
     def annual_turnover(self) -> float:
         """Average yearly rebalancing turnover (traded value / average portfolio value)."""
         years = (self.values.index[-1] - self.values.index[0]).days / config.DAYS_PER_YEAR
@@ -129,7 +174,8 @@ def event_schedule(dates: pd.DatetimeIndex, rebalancing: str) -> tuple[np.ndarra
     """Boolean masks of contribution days and rebalancing days.
 
     Contribution days are the last trading day of every month after the first day;
-    rebalancing days are every 12/6/3-th of them (anniversary based).
+    rebalancing days are every 12/6/3-th of them (anniversary based). In "bands" mode every
+    month end is a *candidate* rebalancing day, checked against the tolerance band.
     """
     idx = pd.DatetimeIndex(dates)
     periods = idx.to_period("M")
@@ -138,7 +184,9 @@ def event_schedule(dates: pd.DatetimeIndex, rebalancing: str) -> tuple[np.ndarra
     contrib = month_end.copy()
     rebalance = np.zeros(len(idx), dtype=bool)
     every = REBALANCE_EVERY_MONTHS[rebalancing]
-    if every is not None:
+    if rebalancing == "bands":
+        rebalance = month_end.copy()  # candidate dates: checked against the bands
+    elif every is not None:
         positions = np.flatnonzero(month_end)
         k = np.arange(1, len(positions) + 1)
         rebalance[positions[k % every == 0]] = True
@@ -157,15 +205,54 @@ def _daily_fee_fractions(
     return np.outer(days / config.DAYS_PER_YEAR, annual)
 
 
+def _rebalance_trades(
+    h: np.ndarray,
+    basis: np.ndarray,
+    flow: float,
+    w: np.ndarray,
+    tc: float,
+    columns: list[str],
+    ledger: TaxLedger | None,
+    year: int,
+) -> tuple[np.ndarray, float, float, np.ndarray, np.ndarray]:
+    """Trades restoring target weights after paying costs and taxes (fixed point).
+
+    Returns ``(new_holdings, cost, tax, sells, buys)``. The tax depends on the sales, which
+    depend on the amount left after the tax: a few fixed-point iterations converge because
+    cost and tax are small fractions of the portfolio.
+    """
+    total = h.sum() + flow
+    cost = tax = 0.0
+    sells = buys = np.zeros_like(h)
+    gains: dict[str, float] = {}
+    for _ in range(6):
+        target = w * (total - cost - tax)
+        trades = target - h
+        sells = np.maximum(-trades, 0.0)
+        buys = np.maximum(trades, 0.0)
+        new_cost = tc * float(np.abs(trades).sum())
+        with np.errstate(divide="ignore", invalid="ignore"):
+            gain_frac = np.where(h > 0, 1.0 - basis / h, 0.0)
+        gains = {c: float(sells[i] * gain_frac[i]) for i, c in enumerate(columns)}
+        new_tax = ledger.tax_due(gains, year, commit=False) if ledger is not None else 0.0
+        converged = abs(new_cost - cost) < 1e-9 and abs(new_tax - tax) < 1e-9
+        cost, tax = new_cost, new_tax
+        if converged:
+            break
+    if ledger is not None:
+        tax = ledger.tax_due(gains, year, commit=True)
+    return w * (total - cost - tax), cost, tax, sells, buys
+
+
 def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
-    """Run the backtest of a constant-mix portfolio on daily prices.
+    """Run the backtest of a constant-mix portfolio on daily (or monthly) prices.
 
     Args:
-        prices: Daily prices (columns = asset classes) without missing values.
+        prices: Prices (columns = asset classes) without missing values.
         cfg: Backtest parameters.
 
     Returns:
-        A ``BacktestResult`` with daily values, holdings, costs, fees and TWR returns.
+        A ``BacktestResult`` with values, holdings, costs, fees, taxes and TWR returns.
     """
     weights = cfg.weights[cfg.weights.abs() > 0]
     columns = [c for c in weights.index]
@@ -186,20 +273,32 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
     contrib_mask, rebal_mask = event_schedule(dates, cfg.rebalancing)
     if cfg.monthly_contribution <= 0:
         contrib_mask = np.zeros_like(contrib_mask)
+    stamp_mask = np.zeros(len(dates), dtype=bool)
+    if cfg.stamp_duty_rate > 0:
+        year_end = ~pd.Series(dates.year).duplicated(keep="last").to_numpy()
+        stamp_mask = year_end.copy()
+        stamp_mask[0] = False
+        stamp_mask[-1] = True  # pro-rata charge on the last day
     tc = cfg.transaction_cost_bps / 10_000.0
+    ledger = TaxLedger() if cfg.apply_taxes else None
 
     n_days, n_assets = growth.shape
     holdings = np.empty((n_days, n_assets))
     costs = np.zeros(n_days)
     flows = np.zeros(n_days)
+    taxes = np.zeros(n_days)
+    stamps = np.zeros(n_days)
     traded_rebal = 0.0
+    rebalance_dates: list[pd.Timestamp] = []
 
     initial_cost = tc * cfg.initial_capital
     holdings[0] = w * (cfg.initial_capital - initial_cost)
+    basis = holdings[0].copy()  # average cost, net of transaction costs
     costs[0] = initial_cost
     flows[0] = cfg.initial_capital
+    last_stamp_date = dates[0]
 
-    boundaries = np.flatnonzero(contrib_mask | rebal_mask).tolist()
+    boundaries = np.flatnonzero(contrib_mask | rebal_mask | stamp_mask).tolist()
     if not boundaries or boundaries[-1] != n_days - 1:
         boundaries.append(n_days - 1)  # final segment (no event on the last day)
     prev = 0
@@ -207,19 +306,38 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
         if e > prev:
             path = np.cumprod(net_growth[prev + 1 : e + 1], axis=0)
             holdings[prev + 1 : e + 1] = holdings[prev] * path
-        h = holdings[e]
+        h = holdings[e].copy()
         flow = cfg.monthly_contribution if contrib_mask[e] else 0.0
-        if rebal_mask[e]:
-            total = h.sum() + flow
-            trades = w * total - h
-            cost = tc * np.abs(trades).sum()
-            traded_rebal += float(np.abs(trades).sum()) - flow
-            holdings[e] = w * (total - cost)
+        do_rebalance = bool(rebal_mask[e])
+        if do_rebalance and cfg.rebalancing == "bands":
+            current = h / h.sum()
+            do_rebalance = bool(np.max(np.abs(current - w)) > cfg.band_threshold + 1e-12)
+        if do_rebalance:
+            new_h, cost, tax, sells, buys = _rebalance_trades(
+                h, basis, flow, w, tc, columns, ledger, dates[e].year
+            )
+            with np.errstate(divide="ignore", invalid="ignore"):
+                sold_frac = np.where(h > 0, sells / h, 0.0)
+            basis = basis * (1.0 - sold_frac) + buys
+            traded_rebal += float(sells.sum() + buys.sum()) - flow
+            h = new_h
             costs[e] += cost
+            taxes[e] += tax
+            rebalance_dates.append(pd.Timestamp(dates[e]))
         elif flow > 0:
             cost = tc * flow
-            holdings[e] = h + w * (flow - cost)
+            h = h + w * (flow - cost)
+            basis = basis + w * (flow - cost)
             costs[e] += cost
+        if stamp_mask[e] and h.sum() > 0:
+            days = (dates[e] - last_stamp_date).days
+            stamp = cfg.stamp_duty_rate * h.sum() * days / config.DAYS_PER_YEAR
+            scale = 1.0 - stamp / h.sum()
+            h = h * scale
+            basis = basis * scale
+            stamps[e] += stamp
+            last_stamp_date = dates[e]
+        holdings[e] = h
         flows[e] += flow
         prev = e
 
@@ -228,6 +346,14 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
     fees = (prev_holdings * growth * fee_frac).sum(axis=1)
     fees[0] = 0.0
     pnl = (prev_holdings * (growth - 1.0)).sum(axis=0)
+
+    liquidation_tax = 0.0
+    carry = 0.0
+    if ledger is not None:
+        final_gains = {c: float(holdings[-1, i] - basis[i]) for i, c in enumerate(columns)}
+        liquidation_tax = ledger.tax_due(final_gains, dates[-1].year, commit=False)
+        ledger.losses.expire(dates[-1].year)
+        carry = ledger.losses.total
 
     twr = np.zeros(n_days)
     twr[1:] = (values[1:] - flows[1:]) / values[:-1] - 1.0
@@ -252,9 +378,14 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
         transaction_costs=pd.Series(costs, index=dates, name="costi"),
         fees=pd.Series(fees, index=dates, name="commissioni"),
         pnl_by_asset=pd.Series(pnl, index=columns).reindex(cfg.weights.index, fill_value=0.0),
-        rebalance_dates=[pd.Timestamp(d) for d in dates[rebal_mask]],
+        rebalance_dates=rebalance_dates,
         rebalance_traded=traded_rebal,
         config=cfg,
+        taxes=pd.Series(taxes, index=dates, name="imposte"),
+        stamp_duty=pd.Series(stamps, index=dates, name="bollo"),
+        cost_basis=pd.Series(basis, index=columns).reindex(cfg.weights.index, fill_value=0.0),
+        liquidation_tax=liquidation_tax,
+        loss_carryforward=carry,
     )
 
 
@@ -282,7 +413,7 @@ def benchmark_weights(name: str) -> pd.Series:
 
 
 def contribution_table(result: BacktestResult) -> pd.DataFrame:
-    """Euro P&L by asset class, plus costs and fees, reconciling to the total gain."""
+    """Euro P&L by asset class, plus costs, fees and taxes, reconciling to the total gain."""
     labels = {k: config.ASSET_CLASS_LABELS[k] for k in result.pnl_by_asset.index}
     rows = [
         {"Voce": labels[k], "Euro": float(v)}
@@ -292,6 +423,10 @@ def contribution_table(result: BacktestResult) -> pd.DataFrame:
     rows.append({"Voce": "Costi di transazione", "Euro": -result.total_costs})
     if result.total_fees > 0:
         rows.append({"Voce": "Commissioni (TER / consulenza)", "Euro": -result.total_fees})
+    if result.total_taxes > 0:
+        rows.append({"Voce": "Imposte sulle plusvalenze realizzate", "Euro": -result.total_taxes})
+    if result.total_stamp_duty > 0:
+        rows.append({"Voce": "Imposta di bollo", "Euro": -result.total_stamp_duty})
     table = pd.DataFrame(rows)
     gain = result.final_value - result.total_invested
     table["Quota del risultato"] = table["Euro"] / gain if gain != 0 else np.nan

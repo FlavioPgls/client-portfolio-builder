@@ -1,0 +1,19 @@
+{
+  "updated_at": "2026-11-29T17:31:25+00:00",
+  "yahoo": {
+    "VFINX": "Vanguard 500 Index Investor (USD, rendimento totale)",
+    "VTMGX": "Vanguard Developed Markets Index Admiral (USD, rendimento totale)",
+    "VEIEX": "Vanguard Emerging Markets Stock Index Investor (USD, rendimento totale)",
+    "GC=F": "Future COMEX sull'oro, contratto continuo (USD)",
+    "IBCX.DE": "iShares \u20ac Corp Bond Large Cap UCITS ETF (EUR, Xetra)"
+  },
+  "ecb": {
+    "govt_curve_10y": "YC/B.U2.EUR.4F.G_N_C.SV_C_YM.SR_10Y",
+    "govt_10y": "FM/M.U2.EUR.4F.BB.U2_10Y.YLD",
+    "usd_per_eur": "EXR/M.USD.EUR.SP00.E"
+  },
+  "fred": {
+    "rate_3m": "IR3TIB01EZM156N"
+  },
+  "synthetic": false
+}

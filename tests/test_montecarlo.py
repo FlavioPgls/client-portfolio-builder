@@ -192,3 +192,77 @@ def test_zero_contribution_and_default_grid() -> None:
     assert min(horizons) >= 1 and cfg.horizon_years in horizons
     contributions, _ = mc.default_grid(_cfg(monthly_contribution=400.0))
     assert 400.0 in contributions
+
+
+# ---------------------------------------------------------------------------
+# Taxes and decumulation
+# ---------------------------------------------------------------------------
+def test_net_of_tax() -> None:
+    net = mc.net_of_tax(np.array([150.0, 80.0]), 100.0, 0.26)
+    assert net.tolist() == pytest.approx([137.0, 80.0])  # no tax on losses
+    assert mc.net_of_tax(150.0, 100.0, 0.0) == pytest.approx(150.0)
+
+
+def test_decumulation_deterministic_zero_returns() -> None:
+    returns = np.zeros((4, 120))
+    paths, res = mc.simulate_decumulation(
+        returns, np.full(4, 120_000.0), 120_000.0, 1_000.0, 0.02, 0, index_withdrawals=False
+    )
+    assert paths[:, -1] == pytest.approx([0.0] * 4)
+    assert res.success_rate == 1.0
+    assert res.sustainable_withdrawal == pytest.approx(1_000.0)
+    assert res.success_probability(1_001.0) == 0.0
+    _, short = mc.simulate_decumulation(
+        returns, np.full(4, 60_000.0), 60_000.0, 1_000.0, 0.02, 0, index_withdrawals=False
+    )
+    assert short.success_rate == 0.0
+    assert short.median_depletion_year == pytest.approx(61 / 12)
+
+
+def test_decumulation_indexation_and_taxes_reduce_sustainable_amount() -> None:
+    returns = np.full((10, 240), 0.003)
+    start = np.full(10, 300_000.0)
+    _, flat = mc.simulate_decumulation(returns, start, 300_000.0, 1_000.0, 0.02, 0, False)
+    _, indexed = mc.simulate_decumulation(returns, start, 300_000.0, 1_000.0, 0.02, 0, True)
+    assert indexed.sustainable_withdrawal < flat.sustainable_withdrawal
+    _, taxed = mc.simulate_decumulation(
+        returns, start, 150_000.0, 1_000.0, 0.02, 0, False, tax_rate=0.26
+    )
+    assert taxed.gross_up == pytest.approx(1 / (1 - 0.26 * 0.5))
+    assert taxed.sustainable_withdrawal == pytest.approx(
+        flat.sustainable_withdrawal / taxed.gross_up
+    )
+
+
+def test_run_simulation_with_decumulation(history: pd.Series) -> None:
+    cfg = _cfg(withdrawal_years=20, monthly_withdrawal=800.0, horizon_years=15)
+    res = mc.run_simulation(history, cfg, target_probability=0.8)
+    dec = res.decumulation
+    assert dec is not None
+    assert res.percentiles_nominal.shape[0] == (15 + 20) * 12 + 1
+    assert 0.0 <= dec.success_rate <= 1.0
+    # threshold-based success matches the path simulation
+    assert dec.success_probability(800.0) == pytest.approx(dec.success_rate, abs=0.005)
+    assert dec.success_probability(dec.sustainable_withdrawal) >= 0.8
+    assert dec.success_probability(dec.sustainable_withdrawal * 1.05) < 0.8 + 0.05
+
+
+def test_taxes_and_stamp_duty_lower_outcomes(history: pd.Series) -> None:
+    base = mc.run_simulation(history, _cfg())
+    taxed = mc.run_simulation(history, _cfg(tax_rate=0.22, stamp_duty_rate=0.002))
+    assert taxed.median_final < base.median_final
+    assert taxed.prob_nominal <= base.prob_nominal
+    assert taxed.final_gross is not None
+    assert (taxed.final_gross >= taxed.final_nominal - 1e-9).all()
+    c_base = mc.required_contribution(base.returns, 50_000.0, 180, 200_000.0, 0.7)
+    c_tax = mc.required_contribution(taxed.returns, 50_000.0, 180, 200_000.0, 0.7, tax_rate=0.22)
+    assert c_base is not None and c_tax is not None and c_tax > c_base
+
+
+def test_decumulation_config_validation() -> None:
+    with pytest.raises(ValueError):
+        _cfg(withdrawal_years=-1)
+    with pytest.raises(ValueError):
+        _cfg(tax_rate=1.2)
+    assert not _cfg().has_decumulation
+    assert _cfg(withdrawal_years=5, monthly_withdrawal=100.0).withdrawal_months == 60

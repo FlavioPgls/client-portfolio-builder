@@ -97,6 +97,13 @@ class MarketData:
     metadata: DataMetadata
     validation: ValidationReport
     common_start: pd.Timestamp
+    frequency: str = "D"  # "D" daily ETF prices, "M" monthly extended history
+    extended: dict | None = None  # provenance of the extended history (history.py)
+
+    @property
+    def is_extended(self) -> bool:
+        """True for the monthly history extended with index proxies."""
+        return self.extended is not None
 
     @property
     def start(self) -> pd.Timestamp:

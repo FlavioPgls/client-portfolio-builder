@@ -96,7 +96,16 @@ if (Path(__file__).resolve().parent / ui.PAGES["advanced"]).exists():
         5, st.Page(ui.PAGES["advanced"], title="Analisi avanzate", icon=":material/science:")
     )
 
+# Shareable demo links: ?profilo=Bilanciato pre-selects a model profile for a new session.
+demo_profile = st.query_params.get("profilo")
+if demo_profile in config.PROFILES and state.profile() is None:
+    state.set_profile(demo_profile)
+
 navigation = st.navigation(pages)
 ui.apply_style()
-ui.sidebar_status()
-navigation.run()
+try:
+    navigation.run()
+finally:
+    # Rendered after the page so that it reflects changes made by the page itself
+    # (e.g. a profile just computed); runs also when a page calls st.stop().
+    ui.sidebar_status()

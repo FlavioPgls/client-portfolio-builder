@@ -73,3 +73,7 @@ Formato: data · scelta · motivo · alternative scartate.
 ### 2026-11-29 · Palette dei grafici
 - **Scelta:** colori fissi per classe di attivo e per strategia (portafoglio blu, benchmark arancio), validati con un controllo di distinguibilità anche per daltonismo; verde/rosso desaturato solo per guadagni/perdite e sempre accompagnati da segno o direzione della barra.
 - **Motivo:** accessibilità di base: nessuna informazione affidata solo al colore.
+
+### 2026-11-29 · Link dimostrativi e screenshot
+- **Scelta:** il parametro `?profilo=Bilanciato` (o altro profilo) nell'URL attiva subito un profilo modello, così un recruiter può aprire direttamente backtest o simulazione senza compilare il questionario. Gli screenshot sono generati con Playwright usando il Chrome installato (`scripts/take_screenshots.py`); Playwright non è tra le dipendenze del progetto.
+- **Alternative scartate:** obbligare sempre al questionario (più attrito per chi visita il portfolio); scaricare Chromium per Playwright (non necessario con Chrome presente).

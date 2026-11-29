@@ -8,40 +8,40 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] `PLAN.md`, `DECISIONS.md`, ambiente virtuale `.venv`, repository git
 
 ## Fase 1 — Scaffold
-- [ ] Struttura cartelle (`src/cpb`, `pages`, `scripts`, `tests`, `data`, `docs`)
-- [ ] `requirements.txt`, `requirements-dev.txt`, `runtime.txt`, `pyproject.toml` (config ruff/pytest)
-- [ ] `.gitignore`, `.streamlit/config.toml`, CI GitHub Actions, LICENSE (MIT)
-- [ ] Moduli con docstring
+- [x] Struttura cartelle (`src/cpb`, `pages`, `scripts`, `tests`, `data`, `docs`)
+- [x] `requirements.txt`, `requirements-dev.txt`, `runtime.txt`, `pyproject.toml` (config ruff/pytest)
+- [x] `.gitignore`, `.streamlit/config.toml`, CI GitHub Actions, LICENSE (MIT)
+- [x] Moduli con docstring
 
 ## Fase 2 — Dati
-- [ ] `config.py`: universo ETF, pesi modello, profili, parametri
-- [ ] `data.py`: download, cache parquet + metadati, validazione, allineamento, rendimenti
-- [ ] `scripts/refresh_data.py`, campione reale in `data/sample/`
-- [ ] Verifica qualità dei dati (salti anomali, NaN, dividendi degli ETF a distribuzione)
+- [x] `config.py`: universo ETF, pesi modello, profili, parametri
+- [x] `data.py`: download, cache parquet + metadati, validazione, allineamento, rendimenti
+- [x] `scripts/refresh_data.py`, campione reale in `data/sample/`
+- [x] Verifica qualità dei dati (salti anomali, NaN, dividendi degli ETF a distribuzione)
 
 ## Fase 3 — Moduli di calcolo con test
-- [ ] `formatting.py` + test
-- [ ] `metrics.py` + test (valori calcolati a mano)
-- [ ] `profiling.py` + test (mappatura e vincoli prudenziali)
-- [ ] `portfolio.py` + test (somma pesi, limiti profilo, TER medio)
-- [ ] `backtest.py` + test (ribilanciamento, costi, PAC)
-- [ ] `montecarlo.py` + test (riproducibilità, probabilità, bisezione)
-- [ ] Copertura moduli di calcolo >= 80%
+- [x] `formatting.py` + test
+- [x] `metrics.py` + test (valori calcolati a mano)
+- [x] `profiling.py` + test (mappatura e vincoli prudenziali)
+- [x] `portfolio.py` + test (somma pesi, limiti profilo, TER medio)
+- [x] `backtest.py` + test (ribilanciamento, costi, PAC)
+- [x] `montecarlo.py` + test (riproducibilità, probabilità, bisezione)
+- [x] Copertura moduli di calcolo >= 80%
 
 ## Fase 4 — UI
-- [ ] Tema, componenti comuni (banner, disclaimer, gestione stato)
-- [ ] `charts.py` (Plotly, stile coerente, formattazione italiana)
-- [ ] Home + 6 pagine
+- [x] Tema, componenti comuni (banner, disclaimer, gestione stato)
+- [x] `charts.py` (Plotly, stile coerente, formattazione italiana)
+- [x] Home + 6 pagine
 
 ## Fase 5 — Report PDF
-- [ ] `report.py` (fpdf2 + grafici matplotlib)
-- [ ] Pagina di download, `scripts/make_sample_report.py`, `docs/sample_report.pdf`
+- [x] `report.py` (fpdf2 + grafici matplotlib)
+- [x] Pagina di download, `scripts/make_sample_report.py`, `docs/sample_report.pdf`
 
 ## Fase 6 — QA end-to-end
-- [ ] Test AppTest del flusso completo
-- [ ] Avvio headless, controllo log
-- [ ] Casi limite: pesi non validi, orizzonte brevissimo, obiettivo irraggiungibile, dati mancanti, PAC zero
-- [ ] Screenshot in `docs/screenshots/`
+- [x] Test AppTest del flusso completo
+- [x] Avvio headless, controllo log
+- [x] Casi limite: pesi non validi, orizzonte brevissimo, obiettivo irraggiungibile, dati mancanti, PAC zero
+- [x] Screenshot in `docs/screenshots/` (Playwright con Chrome installato, `scripts/take_screenshots.py`)
 
 ## Fase 7 — STRETCH
 - [ ] Stress test parametrici

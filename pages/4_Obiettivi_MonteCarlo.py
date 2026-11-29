@@ -236,7 +236,7 @@ st.caption(
 st.markdown("##### Versamento mensile necessario")
 target = goal_res.target_probability
 if goal_res.required_contribution is None:
-    st.error(
+    st.warning(
         f"Non esiste un versamento mensile realistico (fino a 1 milione di euro) che porti la "
         f"probabilità al {fmt_pct(target, 0)} con questo orizzonte."
     )

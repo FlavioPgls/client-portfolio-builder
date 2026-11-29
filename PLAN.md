@@ -55,3 +55,11 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Pulizia (file inutili, segreti, percorsi assoluti)
 - [x] Installazione in ambiente pulito (`pip install -r requirements-dev.txt`), ultimo `ruff` e `pytest`
 - [x] Verifica dei link diretti alle pagine su server appena avviato (Playwright)
+
+## Fase 9 — Estensioni (idee per il futuro)
+- [x] Fonti per la storia lunga verificate (Yahoo, BCE, OCSE/FRED); start effettivo agosto 2000
+- [x] Ribilanciamento a bande di tolleranza + confronto tra regole
+- [x] Imposte italiane semplificate (26% / 12,5%, costo medio, zainetto, bollo) nel backtest e nel Monte Carlo
+- [x] Fase di decumulo con prelievo sostenibile esatto
+- [x] Storia estesa mensile con proxy e misure di qualità della ricostruzione
+- [x] Pagine, report PDF, metodologia, README, LinkedIn aggiornati; nuovi test e screenshot

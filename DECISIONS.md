@@ -83,3 +83,30 @@ Formato: data · scelta · motivo · alternative scartate.
 - **Scelta:** stress test (parametrici e storici), frontiera efficiente e confronto tra profili sono nella pagina "Analisi avanzate" (`pages/7_Analisi_Avanzate.py`); scenari di mercato del Monte Carlo e salvataggio/caricamento JSON sono integrati nelle pagine Obiettivi, Report e Home.
 - **Motivo:** mantenere lineare il flusso principale (profilo → portafoglio → backtest → obiettivi → report) e separare gli strumenti di approfondimento.
 - **Nota sulla frontiera:** su dati 2014-2026 l'ottimizzazione in-sample porta il portafoglio "Bilanciato" a circa 40% azioni globali, 35% oro e 25% monetario, senza obbligazioni. Il risultato è mostrato volutamente come esempio dei limiti dell'ottimizzazione su dati storici, non come raccomandazione.
+
+---
+
+## Estensioni (29/11/2026, seconda iterazione)
+
+### 2026-11-29 · Storia estesa dal 2000 (non dal 1999)
+- **Scelta:** serie mensile da fine agosto 2000 ottenuta collegando a ciascun ETF, dal suo primo mese completo, un proxy convertito in euro: azionario globale 55% Vanguard 500 Index + 45% Vanguard Developed Markets; emergenti Vanguard Emerging Markets Stock Index; oro future COMEX (Yahoo Finance); governativi euro stimati dai rendimenti a 10 anni dei titoli di Stato dell'area euro (curva BCE dal 2004, benchmark BCE prima) con durata 7; corporate euro iShares € Corp Bond Large Cap dal 2008 e prima stima da rendimenti governativi con durata 4,5 e spread fisso 0,75 punti; monetario tasso interbancario OCSE a 3 mesi (FRED). Cambio EUR/USD di riferimento BCE di fine mese.
+- **Motivo:** includere le crisi 2000-2002, 2008 e 2011, assenti dalla storia degli ETF. Il 1999 non è raggiungibile: l'unica serie gratuita e affidabile dell'oro (future su Yahoo) parte da agosto 2000.
+- **Verifica:** nel periodo comune, correlazione mensile proxy/ETF tra 0,93 e 0,96 e tracking error annuo tra 0,2% e 4,5% (tabella nella pagina Metodologia). Una prima versione dei governativi basata solo sul benchmark mensile BCE aveva correlazione 0,59 con SEGA: per questo dal 2004 si usa la curva dei rendimenti BCE (correlazione 0,96).
+- **Licenze:** Euribor sul portale BCE è di fonte Refinitiv: per il monetario si usa invece il tasso OCSE (CC BY 4.0). Dati BCE riutilizzabili con citazione della fonte.
+- **Alternative scartate:** indici MSCI scaricati dal sito MSCI (redistribuzione non consentita); indice MSCI World di prezzo su Yahoo (senza dividendi, sottostima il rendimento di circa 2 punti l'anno); file mensile della Banca Mondiale per l'oro pre-2000 (medie mensili, URL instabile, dipendenza aggiuntiva).
+- **Download:** `requests` (già presente come dipendenza di yfinance e Streamlit, ora esplicita) invece di `urllib`, che falliva la verifica TLS con il Python di uv.
+
+### 2026-11-29 · Imposte italiane semplificate
+- **Scelta:** regime amministrato con plusvalenze tassate alla vendita (26%, 12,5% per l'ETF sui titoli di Stato), costo medio ponderato, minusvalenze in uno "zainetto" valido 4 anni oltre l'anno di realizzo e compensabili solo con plusvalenze dell'ETC sull'oro (redditi diversi), bollo 0,20% annuo pagato dal portafoglio. Nel backtest l'imposta si paga a ogni ribilanciamento (calcolo a punto fisso: l'imposta dipende dalle vendite, che dipendono dall'imposta) e si mostra il valore netto in caso di liquidazione finale; nel Monte Carlo si usa l'aliquota media ponderata del portafoglio.
+- **Semplificazioni dichiarate:** cedole degli ETF a distribuzione tassate alla vendita (prezzi rettificati) invece che all'incasso; i costi di transazione non entrano nella base imponibile. Interruttore disattivato di default, così i risultati restano confrontabili con l'avvertenza "senza imposte".
+
+### 2026-11-29 · Ribilanciamento a bande di tolleranza
+- **Scelta:** controllo a ogni fine mese; si ribilancia tutto il portafoglio ai pesi obiettivo solo se almeno una classe si discosta di più della banda (default ±5 punti percentuali, assoluti). Nuova scheda di confronto tra tutte le regole (operazioni, CAGR, volatilità, drawdown, costi e imposte, valore netto).
+- **Alternative scartate:** bande relative (es. ±20% del peso) meno intuitive per pesi piccoli; ribilanciamento parziale fino al bordo della banda (più complesso da spiegare).
+
+### 2026-11-29 · Fase di decumulo nel Monte Carlo
+- **Scelta:** dopo l'accumulo, prelievo mensile netto in euro di oggi (rivalutato con l'inflazione per default) per N anni; il patrimonio che si azzera resta a zero. Il prelievo sostenibile con probabilità q è calcolato in modo esatto come quantile (1 − q) delle soglie min_t A_t / D_t di ciascun percorso, sfruttando la linearità del patrimonio rispetto al prelievo finché resta positivo. Con le imposte ogni prelievo è maggiorato di 1 / (1 − τ g), con g quota di plusvalenza all'inizio della fase (costante: con il costo medio un prelievo non la modifica).
+- **Alternative scartate:** ricerca numerica del prelievo sostenibile (più lenta e approssimata).
+
+### 2026-11-29 · Report di esempio con imposte e prelievi
+- **Scelta:** `docs/sample_report.pdf` mostra il cliente fittizio con imposte attive e una fase di prelievo di 20 anni; la sezione "Rischi e avvertenze" non forza più un salto pagina se c'è spazio, così il report resta di 6 pagine.

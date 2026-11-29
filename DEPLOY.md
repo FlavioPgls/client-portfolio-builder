@@ -15,7 +15,7 @@ Guida passo per passo per pubblicare l'app gratuitamente su [Streamlit Community
    ruff check . && pytest
    streamlit run app.py
    ```
-3. Controlla che la cartella `data/sample/` contenga `prices.parquet` e `metadata.json` e che in `metadata.json` ci sia `"synthetic": false`. **È l'istantanea usata dall'app pubblicata**: Streamlit Cloud non conserva file tra un riavvio e l'altro, quindi `data/cache/` (esclusa da git) non viene usata online.
+3. Controlla che la cartella `data/sample/` contenga `prices.parquet`, `metadata.json`, `proxies.parquet` e `proxies_metadata.json` (fonti della storia estesa dal 2000) e che in `metadata.json` ci sia `"synthetic": false`. **È l'istantanea usata dall'app pubblicata**: Streamlit Cloud non conserva file tra un riavvio e l'altro, quindi `data/cache/` (esclusa da git) non viene usata online.
 
 ## 2. Repository GitHub pubblico
 
@@ -58,6 +58,8 @@ Non servono segreti né chiavi API.
 | Sintomo | Causa probabile | Soluzione |
 |---|---|---|
 | Banner rosso "DATI SINTETICI" online | `data/sample/` mancante o non committata | Esegui `python scripts/refresh_data.py`, poi `git add data/sample && git commit && git push` |
+| Nella barra laterale manca la scelta «Storia estesa» | Mancano `data/sample/proxies.parquet` o i dati reali degli ETF | Esegui `python scripts/refresh_data.py` (scarica anche le fonti BCE, OCSE e Yahoo), poi committa `data/sample/` |
+| `refresh_data.py` segnala errori sulle fonti BCE o FRED | Servizio momentaneamente non raggiungibile | Riprova più tardi: i dati ETF vengono aggiornati comunque e restano in uso le fonti della storia estesa salvate in precedenza |
 | `ModuleNotFoundError: cpb` | App avviata da una cartella diversa | Il *Main file path* deve essere `app.py` nella radice del repository |
 | Errore durante l'installazione delle dipendenze | Versione di Python non compatibile | In *Advanced settings* seleziona Python 3.12 e riavvia l'app (*Reboot*) |
 | `refresh_data.py` fallisce con errori 429 o timeout | Limiti temporanei di Yahoo Finance | Riprova dopo qualche minuto; la cache esistente non viene sovrascritta in caso di errore |

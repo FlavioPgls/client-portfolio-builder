@@ -60,3 +60,16 @@ Formato: data · scelta · motivo · alternative scartate.
 ### 2026-11-29 · Monte Carlo: haircut di default 1 punto e scenari
 - **Scelta:** haircut di default 1,0 punto percentuale annuo sul rendimento medio storico (regolabile 0-4 punti); gli scenari "Prudente / Base / Favorevole" impostano haircut 2,5 / 1,0 / 0 punti e moltiplicatore di volatilità 1,2 / 1,0 / 1,0. La versione "normale multivariata" estrae direttamente il rendimento del portafoglio da N(w'μ, w'Σw), matematicamente equivalente a estrarre i singoli asset con pesi costanti.
 - **Motivo:** il periodo 2014-2026 è stato molto favorevole per azioni globali (CAGR 11,9%) e oro (11,3%) e sfavorevole per i governativi euro (circa 0%): un unico haircut è una correzione semplice e trasparente, ma imperfetta. Per i portafogli molto obbligazionari può risultare persino conservativo, perché i rendimenti obbligazionari attuali sono più alti della media del periodo. Il limite è dichiarato nella pagina Metodologia.
+
+### 2026-11-29 · Navigazione con `st.navigation`
+- **Scelta:** le pagine restano file in `pages/`, ma sono registrate in `app.py` con `st.navigation` / `st.Page`, così la barra laterale mostra titoli e icone in italiano ("Home", "Profilazione"…) invece dei nomi dei file.
+- **Alternative scartate:** scoperta automatica della cartella `pages/` (etichette meno curate, "app" come prima voce).
+
+### 2026-11-29 · Report PDF con fpdf2 e grafici matplotlib
+- **Scelta:** `fpdf2` per l'impaginazione e `matplotlib` per i grafici statici; font DejaVu Sans (già incluso in matplotlib) per gestire "€" e lettere accentate senza file aggiuntivi.
+- **Motivo:** `kaleido` (export Plotly → PNG) nelle versioni recenti richiede un Chrome installato, assente su Streamlit Community Cloud. matplotlib è affidabile ovunque.
+- **Alternative scartate:** reportlab (più verboso per lo stesso risultato), kaleido.
+
+### 2026-11-29 · Palette dei grafici
+- **Scelta:** colori fissi per classe di attivo e per strategia (portafoglio blu, benchmark arancio), validati con un controllo di distinguibilità anche per daltonismo; verde/rosso desaturato solo per guadagni/perdite e sempre accompagnati da segno o direzione della barra.
+- **Motivo:** accessibilità di base: nessuna informazione affidata solo al colore.

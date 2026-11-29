@@ -71,5 +71,14 @@ def test_full_flow_profile_to_goals() -> None:
     _no_errors(at)
     assert any("Probabilità" in m.label for m in at.metric)
 
+    at.switch_page("pages/5_Report_PDF.py").run()
+    _no_errors(at)
+    at.text_input[0].set_value("Cliente di prova").run()
+    generate = next(b for b in at.button if "Genera" in b.label)
+    generate.click().run()
+    _no_errors(at)
+    pdf = at.session_state["cpb_report_pdf"]
+    assert pdf.startswith(b"%PDF")
+
     at.switch_page("pages/6_Metodologia_e_Limiti.py").run()
     _no_errors(at)

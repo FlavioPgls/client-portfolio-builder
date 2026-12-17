@@ -1,4 +1,4 @@
-"""Streamlit page: build a portfolio from scratch with stocks, ETFs and ETCs."""
+"""Streamlit page: build a portfolio from scratch with stocks, ETFs, ETCs and single bonds."""
 
 from __future__ import annotations
 
@@ -7,19 +7,34 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from datetime import date
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
-from cpb import builder, charts, config, metrics, state, ui, universe
+from cpb import (
+    analysis,
+    bonds,
+    builder,
+    charts,
+    config,
+    custom_report,
+    metrics,
+    state,
+    ui,
+    universe,
+)
 from cpb.backtest import contribution_table
-from cpb.formatting import fmt_date, fmt_eur, fmt_pct, fmt_pp, fmt_years
+from cpb.formatting import fmt_date, fmt_eur, fmt_num, fmt_pct, fmt_pp, fmt_years
 
 CACHE_TTL_S = 6 * 3600
 FLASH = "cpb_free_flash"
 HITS = "cpb_free_hits"
 RUN = "cpb_free_run"
+GOAL_PARAMS = "cpb_free_goal_params"
+GOAL_RUN = "cpb_free_goal_run"
+PDF = "cpb_free_pdf"
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +55,11 @@ def _search(query: str) -> list[universe.SearchHit]:
     return universe.search_instruments(query)
 
 
+@st.cache_resource(show_spinner=False)
+def _curve() -> bonds.CurveData | None:
+    return bonds.load_curve()
+
+
 @st.cache_resource(ttl=CACHE_TTL_S, show_spinner=False, max_entries=8)
 def _analyse(
     rows_key: tuple[tuple[tuple[str, Any], ...], ...], params_key: tuple, profile: str
@@ -51,14 +71,28 @@ def _analyse(
     tickers = [t for t, w in weights.items() if w > 0]
     if params["compare_model"]:
         tickers += list(universe.model_weights_by_ticker(profile))
-    fetched = builder.fetch_euro_prices(tickers, _history, _fx)
+    specs = builder.rows_to_bonds(rows)
+    curve = _curve()
+    fetched = builder.fetch_euro_prices(tickers, _history, _fx, specs, curve)
     if fetched.euro is None:
         return None, fetched.errors, None
     try:
-        result = builder.analyse(instruments, weights, fetched.euro, profile, params)
+        result = builder.analyse(instruments, weights, fetched.euro, profile, params, specs, curve)
     except ValueError as exc:
         return None, {}, str(exc)
     return result, {}, None
+
+
+@st.cache_resource(ttl=CACHE_TTL_S, show_spinner=False, max_entries=8)
+def _goal(
+    rows_key: tuple, params_key: tuple, profile: str, goal_key: tuple
+) -> analysis.GoalAnalysis | None:
+    result, _, _ = _analyse(rows_key, params_key, profile)
+    if result is None or not result.can_simulate_goals:
+        return None
+    return analysis.run_goal_analysis(
+        result.md, result.weights, dict(goal_key), tax_rate=result.gain_tax_rate
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -72,9 +106,19 @@ def _on_edit() -> None:
     """Commit the table edits to the session (edits are cumulative and idempotent)."""
     delta = st.session_state.get(_editor_key(), {})
     rows = state.free_rows()
+    bond_label = universe.KINDS[universe.BOND_KIND]
     for idx, changes in delta.get("edited_rows", {}).items():
         i = int(idx)
         if 0 <= i < len(rows):
+            changes = dict(changes)
+            kind = changes.get(builder.COL_KIND)
+            # the type of a single bond is fixed; other rows cannot become bonds
+            if kind is not None and builder.is_bond_row(rows[i]) != (kind == bond_label):
+                changes.pop(builder.COL_KIND)
+                _flash(
+                    "Il tipo «Obbligazione» è riservato ai titoli aggiunti dalla scheda "
+                    "Obbligazione singola e non si può cambiare."
+                )
             rows[i].update(changes)
     deleted = sorted({int(i) for i in delta.get("deleted_rows", [])}, reverse=True)
     for i in deleted:
@@ -85,6 +129,41 @@ def _on_edit() -> None:
 
 def _flash(message: str) -> None:
     st.session_state[FLASH] = message
+
+
+def _add_bond(spec: bonds.BondSpec) -> None:
+    """Value a bond on the ECB curve and append it to the table."""
+    rows = state.free_rows()
+    curve = _curve()
+    if curve is None:
+        st.error("La curva dei rendimenti BCE non è disponibile: obbligazioni non attive.")
+        return
+    if any(r[builder.COL_TICKER] == spec.ticker for r in rows):
+        st.warning(f"{spec.display_name} è già nel portafoglio.")
+        return
+    if len(rows) >= universe.MAX_INSTRUMENTS:
+        st.error(f"Puoi inserire al massimo {universe.MAX_INSTRUMENTS} strumenti.")
+        return
+    try:
+        info = bonds.describe(bonds.value_bond(spec, curve))
+    except ValueError as exc:
+        st.error(f"Obbligazione non aggiunta: {exc}")
+        return
+    rows.append(builder.bond_to_row(spec, 0.0))
+    state.set_free_rows(rows)
+    msg = (
+        f"Aggiunta {spec.display_name}. Stima al {info['date']}: prezzo tel quel "
+        f"{fmt_num(float(info['price']), 2)}, rendimento a scadenza "
+        f"{fmt_pct(float(info['ytm']), 2)}, duration {fmt_num(float(info['duration']), 1)}. "
+        "Assegna un peso."
+    )
+    if not spec.is_government and spec.extra_spread_bps <= 0:
+        msg += (
+            " Attenzione: con spread 0 la societaria è valutata come un titolo di Stato "
+            "medio dell'area euro."
+        )
+    _flash(msg)
+    st.rerun()
 
 
 def _add_instrument(ticker: str, hit: universe.SearchHit | None = None) -> None:
@@ -128,14 +207,14 @@ def _add_instrument(ticker: str, hit: universe.SearchHit | None = None) -> None:
 ui.setup_page("Costruisci il portafoglio")
 ui.page_header(
     "Costruisci il tuo portafoglio",
-    "Scegli azioni, ETF ed ETC, assegna i pesi e verifica rendimento, rischio e coerenza con "
-    "il profilo del cliente.",
+    "Scegli azioni, ETF, ETC e singole obbligazioni, assegna i pesi e verifica rendimento, "
+    "rischio e coerenza con il profilo del cliente.",
 )
 profile = ui.require_profile()
 st.caption(
-    "I prezzi vengono scaricati al momento da Yahoo Finance (rettificati per dividendi e "
-    "split) e convertiti in euro. Le singole obbligazioni non sono ancora disponibili: per "
-    "la parte obbligazionaria usa ETF."
+    "I prezzi di azioni, ETF ed ETC vengono scaricati al momento da Yahoo Finance "
+    "(rettificati per dividendi e split) e convertiti in euro. Le singole obbligazioni non "
+    "hanno prezzi gratuiti: il loro prezzo è **stimato** dalla curva dei rendimenti BCE."
 )
 
 flash = st.session_state.pop(FLASH, None)
@@ -144,8 +223,13 @@ if flash:
 
 # 1. instruments ------------------------------------------------------------------
 st.subheader("1. Scegli gli strumenti")
-tab_search, tab_ticker, tab_model = st.tabs(
-    ["Cerca per nome", "Inserisci il ticker", "Parti dal portafoglio modello"]
+tab_search, tab_ticker, tab_bond, tab_model = st.tabs(
+    [
+        "Cerca per nome",
+        "Inserisci il ticker",
+        "Obbligazione singola",
+        "Parti dal portafoglio modello",
+    ]
 )
 with tab_search:
     with st.form("free_search", border=False):
@@ -180,6 +264,90 @@ with tab_ticker:
     )
     if add_typed:
         _add_instrument(typed)
+with tab_bond:
+    curve = _curve()
+    if curve is None:
+        st.warning("Curva dei rendimenti BCE non disponibile: obbligazioni non attive.")
+    else:
+        st.write(
+            "Inserisci i dati del titolo (dal prospetto o dal sito della borsa). Il prezzo "
+            "giornaliero viene **stimato** scontando cedole e rimborso sulla curva dei "
+            "rendimenti dei titoli di Stato dell'area euro (BCE), più lo spread a 10 anni del "
+            "paese emittente o lo spread che indichi."
+        )
+        issuer_keys = list(bonds.ISSUERS)
+        with st.form("free_bond"):
+            c1, c2, c3 = st.columns(3)
+            issuer = c1.selectbox(
+                "Emittente", issuer_keys, format_func=lambda k: bonds.ISSUERS[k][0]
+            )
+            coupon = c2.number_input(
+                "Cedola annua (%)",
+                min_value=0.0,
+                max_value=20.0,
+                value=3.0,
+                step=0.05,
+                format="%.2f",
+            )
+            freq = c3.selectbox(
+                "Pagamento cedole",
+                list(bonds.FREQUENCIES),
+                index=1,
+                format_func=lambda k: bonds.FREQUENCIES[k],
+            )
+            issue = c1.date_input(
+                "Data di emissione",
+                value=date(2019, 3, 1),
+                min_value=date(1990, 1, 1),
+                max_value=curve.end.date(),
+                format="DD/MM/YYYY",
+            )
+            maturity = c2.date_input(
+                "Scadenza",
+                value=date(2034, 3, 1),
+                min_value=curve.end.date(),
+                max_value=date(2076, 12, 31),
+                format="DD/MM/YYYY",
+            )
+            spread = c3.number_input(
+                "Spread aggiuntivo (punti base)",
+                min_value=-200.0,
+                max_value=2000.0,
+                value=0.0,
+                step=10.0,
+                format="%.0f",
+                help="Per una societaria è lo spread di credito ipotizzato sopra la curva "
+                "dei titoli di Stato (es. 100-150 pb per un emittente investment grade). "
+                "Per un titolo di Stato lascia 0: lo spread del paese è già incluso.",
+            )
+            isin = c1.text_input("ISIN (facoltativo)", max_chars=12)
+            name = c2.text_input("Nome (facoltativo)", max_chars=60)
+            add_bond = st.form_submit_button(
+                "Aggiungi l'obbligazione", icon=":material/add:", type="primary"
+            )
+        st.caption(
+            f"Curva BCE dal {fmt_date(curve.start)} al {fmt_date(curve.end)}: la storia "
+            "parte dalla data di emissione (non prima di settembre 2004). Cedole fisse e "
+            "rimborso a 100 alla scadenza; titoli indicizzati, callable o con cedole "
+            "variabili non sono gestiti. ISIN e nome sono quelli che inserisci: l'app non li "
+            "verifica."
+        )
+        if add_bond:
+            try:
+                spec = bonds.BondSpec(
+                    issuer=issuer,
+                    coupon=coupon / 100.0,
+                    maturity=maturity,
+                    issue_date=issue,
+                    frequency=int(freq),
+                    extra_spread_bps=spread,
+                    isin=isin,
+                    name=name,
+                )
+            except ValueError as exc:
+                st.error(f"Dati non validi: {exc}")
+            else:
+                _add_bond(spec)
 with tab_model:
     st.write(
         f"Carica i sei ETF del portafoglio modello **{profile}** con i loro pesi, poi "
@@ -265,7 +433,8 @@ if c3.button("Pesi uguali", icon=":material/balance:", width="stretch"):
     st.rerun()
 if c4.button("Svuota", icon=":material/delete:", width="stretch"):
     state.set_free_rows([])
-    st.session_state.pop(RUN, None)
+    for key in (RUN, GOAL_RUN, PDF):
+        st.session_state.pop(key, None)
     st.rerun()
 st.caption("Per togliere uno strumento selezionalo nella tabella e premi il cestino.")
 
@@ -374,8 +543,11 @@ if error or result is None:
 st.divider()
 st.header("Risultati")
 md = result.md
+has_bonds = result.bonds is not None
 st.caption(
-    f"Dati reali Yahoo Finance in euro · periodo {fmt_date(md.start)} – {fmt_date(md.end)} "
+    "Dati reali Yahoo Finance in euro"
+    + (" e prezzi stimati delle obbligazioni (curva BCE)" if has_bonds else "")
+    + f" · periodo {fmt_date(md.start)} – {fmt_date(md.end)} "
     f"({fmt_years(md.n_years)}, {len(md.monthly_returns)} mesi completi)."
 )
 for note in result.notes:
@@ -432,7 +604,9 @@ dd = {"Il tuo portafoglio": metrics.drawdown_series(result.portfolio.twr_index)}
 if result.model is not None:
     series[str(result.model_name)] = result.model.values
     dd[str(result.model_name)] = metrics.drawdown_series(result.model.twr_index)
-source = "Fonte: elaborazioni su prezzi rettificati Yahoo Finance convertiti in euro"
+source = "Fonte: elaborazioni su prezzi rettificati Yahoo Finance convertiti in euro" + (
+    " e su prezzi teorici dalla curva BCE" if has_bonds else ""
+)
 ui.chart(charts.value_chart(series, invested=result.portfolio.invested, source=source))
 ui.chart(charts.drawdown_chart(dd, source=source))
 
@@ -490,21 +664,48 @@ st.dataframe(
         "Aliquota proventi": st.column_config.NumberColumn(format="percent"),
     },
 )
+if result.bonds is not None:
+    st.markdown("##### Obbligazioni singole: prezzi stimati")
+    st.dataframe(
+        result.bonds,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Cedola": st.column_config.NumberColumn(format="percent"),
+            "Rendimento a scadenza": st.column_config.NumberColumn(format="percent"),
+            "Prezzo stimato (tel quel)": st.column_config.NumberColumn(format="%.2f"),
+            "Duration modificata": st.column_config.NumberColumn(format="%.1f"),
+            "Spread aggiuntivo (pb)": st.column_config.NumberColumn(format="%.0f"),
+        },
+    )
+    st.caption(
+        "Stime del modello, non quotazioni: prezzo tel quel per 100 di nominale e rendimento "
+        "lordo a scadenza calcolati sulla curva BCE dell'ultimo giorno disponibile più lo "
+        "spread. Il prezzo reale può differire (liquidità, curva propria dell'emittente)."
+    )
 with st.expander("Come funziona e quali sono i limiti"):
     st.markdown(
         """
 - **Prezzi**: chiusure rettificate Yahoo Finance (dividendi reinvestiti, split), convertite
   in euro con il cambio Yahoo dello stesso giorno. Il periodo è quello comune a tutti gli
   strumenti, a mesi interi.
+- **Obbligazioni singole**: prezzo *teorico*. Ogni giorno le cedole e il rimborso sono
+  scontati sulla curva dei rendimenti dei titoli di Stato dell'area euro pubblicata dalla
+  BCE (modello di Svensson, dal settembre 2004), più lo spread del paese emittente
+  (rendimento a 10 anni del paese meno quello della curva, dati mensili BCE) o lo spread
+  indicato per le societarie. Le cedole incassate sono reinvestite nel titolo. Verifica:
+  un BTP teorico con scadenza 2028 segue l'ETF iShares sui BTP 2028 con correlazione
+  mensile 0,98. Limiti: spread uguale su tutte le scadenze, niente liquidità né rischio di
+  insolvenza oltre allo spread, solo cedole fisse e regolari.
 - **Tipo e categoria** sono proposti dal nome dello strumento: vanno controllati. La
   categoria determina la quota azionaria usata nella verifica del profilo.
 - **Imposte (se attive)**: 26% sulle plusvalenze realizzate e sui proventi, 12,5% sulla
   quota di titoli di Stato indicata; dividendi e cedole tassati all'incasso; sulle azioni
   estere prima la ritenuta del paese d'origine, poi il 26% sul netto; le minusvalenze
-  vanno nello zainetto fiscale per 4 anni e compensano solo plusvalenze di azioni ed ETC
-  (non degli ETF); bollo 0,20% annuo. Stima semplificata: non considera crediti d'imposta,
-  rimborsi di ritenute eccedenti o la tassazione dei proventi reinvestiti negli ETF ad
-  accumulazione, che avviene alla vendita.
+  vanno nello zainetto fiscale per 4 anni e compensano solo plusvalenze di azioni,
+  obbligazioni ed ETC (non degli ETF); bollo 0,20% annuo. Stima semplificata: non considera
+  crediti d'imposta, rimborsi di ritenute eccedenti, il disaggio di emissione o la
+  tassazione dei proventi reinvestiti negli ETF ad accumulazione, che avviene alla vendita.
 - **TER**: già incluso nei prezzi degli ETF, non viene sottratto di nuovo.
 - **Rischio di cambio**: la verifica considera la valuta di negoziazione; un ETF globale
   quotato in euro resta comunque esposto alle valute dei titoli che contiene.
@@ -512,4 +713,154 @@ with st.expander("Come funziona e quali sono i limiti"):
   selezione fatta oggi sono ottimistici (survivorship e hindsight bias).
 """
     )
+
+# 5. goals --------------------------------------------------------------------------
+st.divider()
+st.subheader("5. Obiettivi: simulazione Monte Carlo")
+goal_res: analysis.GoalAnalysis | None = None
+if not result.can_simulate_goals:
+    st.info(
+        f"La simulazione ricampiona i rendimenti mensili del portafoglio e richiede almeno "
+        f"{builder.MIN_GOAL_MONTHS // 12} anni di storia comune: ora ce ne sono "
+        f"{result.goal_months} mesi. Lo strumento con la storia più breve è "
+        f"{result.limiting_ticker}: sostituiscilo o, se limita il periodo il confronto, "
+        "disattiva il confronto con il modello.",
+        icon=":material/hourglass_empty:",
+    )
+else:
+    gp = {
+        **analysis.GOAL_DEFAULTS,
+        "initial_capital": float(params["initial_capital"]),
+        "monthly_contribution": float(params["monthly_contribution"]),
+        **st.session_state.get(GOAL_PARAMS, {}),
+    }
+    with st.form("free_goal"):
+        c1, c2, c3 = st.columns(3)
+        g_capital = c1.number_input(
+            "Capitale iniziale (€)",
+            min_value=0.0,
+            max_value=100_000_000.0,
+            value=float(gp["initial_capital"]),
+            step=5_000.0,
+            format="%.0f",
+        )
+        g_pac = c1.number_input(
+            "Versamento mensile (€)",
+            min_value=0.0,
+            max_value=1_000_000.0,
+            value=float(gp["monthly_contribution"]),
+            step=100.0,
+            format="%.0f",
+        )
+        g_years = c2.number_input(
+            "Orizzonte (anni)",
+            min_value=1,
+            max_value=50,
+            value=int(gp["horizon_years"]),
+            step=1,
+        )
+        g_goal = c2.number_input(
+            "Obiettivo (€)",
+            min_value=1_000.0,
+            max_value=1_000_000_000.0,
+            value=float(gp["goal"]),
+            step=10_000.0,
+            format="%.0f",
+        )
+        g_infl = c3.number_input(
+            "Inflazione attesa (%)",
+            min_value=0.0,
+            max_value=10.0,
+            value=round(100 * float(gp["inflation"]), 2),
+            step=0.25,
+            format="%.2f",
+        )
+        g_haircut = c3.number_input(
+            "Riduzione prudenziale del rendimento (punti %)",
+            min_value=0.0,
+            max_value=5.0,
+            value=round(100 * float(gp["haircut"]), 2),
+            step=0.25,
+            format="%.2f",
+            help="Sottratta al rendimento medio storico: i rendimenti passati di una "
+            "selezione fatta oggi tendono a essere ottimistici.",
+        )
+        run_goal = st.form_submit_button("Simula", type="primary", icon=":material/insights:")
+    if run_goal:
+        if g_capital == 0 and g_pac == 0:
+            st.error("Inserisci un capitale iniziale o un versamento mensile.")
+        else:
+            st.session_state[GOAL_PARAMS] = {
+                "initial_capital": g_capital,
+                "monthly_contribution": g_pac,
+                "horizon_years": int(g_years),
+                "goal": g_goal,
+                "inflation": g_infl / 100.0,
+                "haircut": g_haircut / 100.0,
+            }
+            st.session_state[GOAL_RUN] = True
+    if st.session_state.get(GOAL_RUN):
+        goal_params = {
+            **analysis.GOAL_DEFAULTS,
+            **st.session_state[GOAL_PARAMS],
+            "apply_taxes": bool(params["apply_taxes"]),
+        }
+        with st.spinner("Simulazione in corso…"):
+            goal_res = _goal(
+                rows_key,
+                tuple(sorted(params.items())),
+                profile,
+                tuple(sorted(goal_params.items())),
+            )
+    if goal_res is not None:
+        gr = goal_res.result
+        gc = gr.config
+        st.caption(
+            f"{fmt_num(gc.n_paths, 0)} percorsi · bootstrap a blocchi dei "
+            f"{goal_res.history_months} rendimenti mensili del portafoglio"
+            + (f" · imposte stimate al {fmt_pct(gc.tax_rate)} e bollo" if gc.tax_rate else "")
+            + "."
+        )
+        k = st.columns(4)
+        k[0].metric("Probabilità (nominale)", fmt_pct(gr.prob_nominal, 0), border=True)
+        k[1].metric("Probabilità (reale)", fmt_pct(gr.prob_real, 0), border=True)
+        k[2].metric("Mediana finale", fmt_eur(gr.median_final, 0), border=True)
+        k[3].metric("Totale versato", fmt_eur(gc.total_contributed, 0), border=True)
+        if goal_res.history_months < 120:
+            st.warning(
+                f"Solo {goal_res.history_months} mesi di storia: i percorsi simulati "
+                "potrebbero non includere fasi di mercato sfavorevoli. Considera il "
+                "risultato ottimistico.",
+                icon=":material/warning:",
+            )
+        ui.chart(charts.fan_chart(gr.percentiles_nominal, gc.goal, real=False))
+        with st.container(border=True):
+            st.markdown("##### In parole semplici")
+            for line in analysis.plain_language_summary(goal_res):
+                st.markdown(f"- {line}")
+
+# 6. report -------------------------------------------------------------------------
+st.divider()
+st.subheader("6. Report PDF")
+c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+client = c1.text_input("Nome del cliente (fittizio)", value="", max_chars=60)
+pdf_key = (rows_key, tuple(sorted(params.items())), profile, client, goal_res is not None)
+if c2.button("Prepara il report", icon=":material/picture_as_pdf:", width="stretch"):
+    with st.spinner("Preparo il PDF…"):
+        inputs = custom_report.default_inputs(result, profile, params, goal_res, client)
+        st.session_state[PDF] = (pdf_key, custom_report.build_custom_report(inputs))
+stored = st.session_state.get(PDF)
+if stored and stored[0] == pdf_key:
+    st.download_button(
+        "Scarica il report PDF",
+        stored[1],
+        file_name="portafoglio_personalizzato.pdf",
+        mime="application/pdf",
+        icon=":material/download:",
+        type="primary",
+    )
+st.caption(
+    "Il report contiene composizione, verifica di coerenza, backtest con il confronto, "
+    "la simulazione degli obiettivi (se eseguita), rischi, metodologia e glossario."
+)
 ui.disclaimer()

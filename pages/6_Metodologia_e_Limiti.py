@@ -30,11 +30,23 @@ tabs = st.tabs(
         "Backtest",
         "Imposte",
         "Monte Carlo",
+        "Portafoglio libero",
         "Limiti",
         "Disclaimer",
     ]
 )
-TAB_DATA, TAB_EXT, TAB_PROF, TAB_METRICS, TAB_BT, TAB_TAX, TAB_MC, TAB_LIMITS, TAB_LEGAL = tabs
+(
+    TAB_DATA,
+    TAB_EXT,
+    TAB_PROF,
+    TAB_METRICS,
+    TAB_BT,
+    TAB_TAX,
+    TAB_MC,
+    TAB_FREE,
+    TAB_LIMITS,
+    TAB_LEGAL,
+) = tabs
 
 with TAB_DATA:
     st.markdown(
@@ -293,6 +305,64 @@ with TAB_MC:
   plusvalenza all'aliquota media del portafoglio sul valore finale, W − τ · max(W − versato, 0);
   nei prelievi si vende di più per pagare l'imposta sulla quota di plusvalenza presente
   all'inizio della fase.
+"""
+    )
+
+with TAB_FREE:
+    st.markdown(
+        """
+La pagina **Costruisci il portafoglio** analizza un portafoglio scelto liberamente, con lo
+stesso motore di backtest dei portafogli modello.
+
+**Strumenti quotati** (azioni, ETF, ETC): prezzi rettificati Yahoo Finance scaricati al
+momento, convertiti in euro con il cambio Yahoo `EUR<valuta>=X` dello stesso giorno (al
+massimo 5 giorni di riporto per le festività). Tipo e categoria sono proposti dal nome e
+vanno controllati. Il periodo è quello comune a tutti gli strumenti.
+
+**Obbligazioni singole** (BTP, Bund, OAT, Bonos, societarie in euro): non esistono prezzi
+gratuiti, quindi il prezzo è **stimato**.
+
+1. La BCE pubblica ogni giorno dal settembre 2004 i sei parametri del modello di Svensson
+   per la curva dei titoli di Stato dell'area euro: per ogni scadenza $m$ il tasso zero
+   coupon (composto in continuo) è
+"""
+    )
+    st.latex(
+        r"z(m)=\beta_0+\beta_1 F_1(m)+\beta_2\left(F_1(m)-e^{-m/\tau_1}\right)"
+        r"+\beta_3\left(F_2(m)-e^{-m/\tau_2}\right)"
+    )
+    st.latex(r"F_k(m)=\frac{1-e^{-m/\tau_k}}{m/\tau_k}")
+    st.markdown(
+        r"""
+2. **Spread del paese**: rendimento a 10 anni del paese (statistica mensile BCE) meno il
+   tasso a 10 anni della curva, collocato a metà mese e interpolato giorno per giorno;
+   viene aggiunto a tutte le scadenze. Per le **societarie** si usa la curva più uno spread
+   di credito costante scelto dall'utente (un'ipotesi, dichiarata).
+3. **Prezzo tel quel** = somma dei flussi (cedole e rimborso a 100) scontati:
+   $P_t=\sum_i CF_i\,e^{-(z(m_i)+s_t)\,m_i}$. Le cedole incassate sono reinvestite nel
+   titolo; con le imposte attive sono tassate all'incasso (12,5% per i titoli di Stato,
+   26% per le societarie).
+4. **Verifica**: un BTP teorico con scadenza dicembre 2028 confrontato con l'ETF iShares
+   sui BTP in scadenza nel 2028 (maggio 2024 – dicembre 2026) ha correlazione dei
+   rendimenti mensili 0,98, tracking error 0,5% annuo e rendimento più alto di circa
+   0,3 punti all'anno (in linea con i costi dell'ETF). Ricalcolando il tasso a 10 anni dai
+   parametri si ottengono i valori pubblicati dalla BCE (scarto medio 0,0002 punti).
+
+**Limiti delle stime**: spread uguale su tutte le scadenze; nessun effetto di liquidità o
+di emissione benchmark; rischio di credito della societaria fermo allo spread scelto; solo
+cedole fisse e regolari con rimborso a scadenza (esclusi indicizzati, callable, zero
+coupon con disaggio); la storia parte dalla data di emissione e non prima del 2004.
+
+**Verifica di coerenza con il profilo**: quota azionaria oltre il massimo del profilo,
+volatilità fuori dall'intervallo, singola azione o obbligazione societaria oltre il 10%
+(attenzione) o il 20% (non in linea), oltre il 30% in meno di 10 azioni, quota in valuta
+estera oltre una soglia per profilo, meno di 5 anni di storia. Le soglie su concentrazione,
+cambio e storia sono ipotesi della demo.
+
+**Simulazione degli obiettivi**: bootstrap a blocchi dei rendimenti mensili del portafoglio
+libero, solo con almeno 5 anni di storia comune (con meno anni, pochi anni favorevoli
+renderebbero l'obiettivo quasi certo). Con le imposte attive si usa l'aliquota media
+ponderata sulle plusvalenze.
 """
     )
 

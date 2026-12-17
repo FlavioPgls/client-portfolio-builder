@@ -154,3 +154,40 @@ def test_clear_empties_the_table() -> None:
     _button(at, "Svuota").click().run()
     _no_errors(at)
     assert _rows(at) == []
+
+
+def test_add_bond_analyse_simulate_and_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cpb import bonds
+    from tests.fake_market import fake_curve
+
+    monkeypatch.setattr(bonds, "load_curve", lambda directory=None: fake_curve())
+    at = _page()
+    coupon = next(n for n in at.number_input if n.label == "Cedola annua (%)")
+    coupon.set_value(4.0)
+    _button(at, "Aggiungi l'obbligazione").click().run()
+    _no_errors(at)
+    rows = _rows(at)
+    assert builder.is_bond_row(rows[0]) and rows[0][builder.COL_CATEGORY] == "Obbligazionario"
+    assert any("Aggiunta BTP 4,00%" in s.value for s in at.success)
+
+    ticker_box = next(t for t in at.text_input if t.label == "Ticker Yahoo Finance")
+    ticker_box.input("ENI.MI")
+    _button(at, "Aggiungi").click().run()
+    _button(at, "Pesi uguali").click().run()
+    _button(at, "Analizza il portafoglio").click().run()
+    _only_verdict_errors(at)
+    assert any("Obbligazioni singole" in m.value for m in at.markdown)
+
+    _button(at, "Simula").click().run()
+    _only_verdict_errors(at)
+    assert any(m.label == "Probabilità (nominale)" for m in at.metric)
+
+    _button(at, "Prepara il report").click().run()
+    _only_verdict_errors(at)
+    assert at.get("download_button")
+
+
+def _only_verdict_errors(at: AppTest) -> None:
+    """No exceptions; the only red box allowed is the suitability verdict."""
+    assert not at.exception, [e.value for e in at.exception]
+    assert all("coerente con il profilo" in e.value.lower() for e in at.error)

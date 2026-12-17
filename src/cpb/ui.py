@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from cpb import analysis, config, history, state
-from cpb.data import MarketData, load_market_data
+from cpb.data import MarketData, load_market_data, snapshot_signature
 from cpb.formatting import fmt_date, fmt_years
 
 PAGES = {
@@ -109,12 +109,22 @@ HISTORY_MODES: dict[str, str] = {
 }
 
 
-@st.cache_resource(show_spinner="Caricamento dei dati di mercato…")
-def _load_market_data(mode: str) -> MarketData | None:
-    """Market data for a history mode, loaded once per process (treated as read-only)."""
+@st.cache_resource(show_spinner="Caricamento dei dati di mercato…", max_entries=4)
+def _load_market_data_cached(mode: str, version: str) -> MarketData | None:
+    """Market data for a history mode, loaded once per data version (treated as read-only)."""
     if mode == "extended":
         return history.load_extended_market_data(allow_download=False)
     return load_market_data(allow_download=True, allow_synthetic=True)
+
+
+def data_version() -> str:
+    """Signature of the saved data files: changes when the snapshot is refreshed."""
+    return snapshot_signature()
+
+
+def _load_market_data(mode: str) -> MarketData | None:
+    """Market data for a history mode, reloaded automatically when the files change."""
+    return _load_market_data_cached(mode, data_version())
 
 
 def extended_available() -> bool:

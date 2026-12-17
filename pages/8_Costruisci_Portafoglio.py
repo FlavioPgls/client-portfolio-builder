@@ -55,9 +55,14 @@ def _search(query: str) -> list[universe.SearchHit]:
     return universe.search_instruments(query)
 
 
-@st.cache_resource(show_spinner=False)
-def _curve() -> bonds.CurveData | None:
+@st.cache_resource(show_spinner=False, max_entries=2)
+def _load_curve(version: str) -> bonds.CurveData | None:
     return bonds.load_curve()
+
+
+def _curve() -> bonds.CurveData | None:
+    """ECB curve, reloaded automatically when the saved snapshot changes."""
+    return _load_curve(ui.data_version())
 
 
 @st.cache_resource(ttl=CACHE_TTL_S, show_spinner=False, max_entries=8)

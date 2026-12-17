@@ -157,3 +157,15 @@ def test_committed_sample_is_real_and_valid() -> None:
     md = data.build_market_data(prices, meta)
     assert len(md.monthly_returns) >= 60
     assert (md.prices > 0).all().all()
+
+
+def test_snapshot_signature_changes_when_files_change(tmp_path: Path) -> None:
+    sample = tmp_path / "sample"
+    sample.mkdir()
+    assert data.snapshot_signature([sample, tmp_path / "missing"]) == ""
+    (sample / "prices.parquet").write_bytes(b"v1")
+    (sample / "notes.txt").write_text("ignored")
+    first = data.snapshot_signature([sample])
+    assert "prices.parquet" in first and "notes.txt" not in first
+    (sample / "prices.parquet").write_bytes(b"version 2")
+    assert data.snapshot_signature([sample]) != first

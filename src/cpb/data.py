@@ -430,6 +430,25 @@ def synthetic_metadata() -> DataMetadata:
 # ---------------------------------------------------------------------------
 # Entry point used by the app
 # ---------------------------------------------------------------------------
+def snapshot_signature(directories: Sequence[Path] | None = None) -> str:
+    """Fingerprint of the saved data files (name, size, modification time).
+
+    The app caches the loaded data for the whole process; passing this signature as a cache
+    key makes it reload the files as soon as they change (e.g. after the monthly automatic
+    refresh is pulled by the hosting service), without a restart.
+    """
+    dirs = directories if directories is not None else (config.CACHE_DIR, config.SAMPLE_DIR)
+    parts: list[str] = []
+    for directory in dirs:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.iterdir()):
+            if path.suffix in {".parquet", ".json"}:
+                stat = path.stat()
+                parts.append(f"{directory.name}/{path.name}:{stat.st_size}:{stat.st_mtime_ns}")
+    return "|".join(parts)
+
+
 def load_raw_prices(
     allow_download: bool = False, allow_synthetic: bool = True
 ) -> tuple[pd.DataFrame, DataMetadata]:

@@ -20,7 +20,7 @@ Usa prezzi reali di ETF UCITS quotati in euro su Borsa Italiana e dichiara in mo
 |---|---|---|
 | ![Costruisci il portafoglio](docs/screenshots/11_costruisci_portafoglio.png) | ![Coerenza con il profilo](docs/screenshots/12_costruisci_risultati.png) | ![Obbligazioni singole](docs/screenshots/13_costruisci_obbligazioni.png) |
 
-Un report di esempio generato con dati reali è in [`docs/sample_report.pdf`](docs/sample_report.pdf).
+Due report di esempio generati con dati reali: [`docs/sample_report.pdf`](docs/sample_report.pdf) (portafoglio modello) e [`docs/sample_custom_report.pdf`](docs/sample_custom_report.pdf) (portafoglio libero con ETF, un'azione, oro e due obbligazioni a prezzo stimato).
 
 ---
 
@@ -34,7 +34,7 @@ Un report di esempio generato con dati reali è in [`docs/sample_report.pdf`](do
 - **Costruisci il tuo portafoglio**: si parte da zero o dal portafoglio modello e si aggiungono **azioni, ETF ed ETC** cercandoli per nome, ticker o ISIN (Yahoo Finance) e **singole obbligazioni** (BTP, Bund, OAT, Bonos, societarie in euro) con prezzo **stimato** dalla curva dei rendimenti BCE più lo spread del paese o uno spread di credito scelto. Tipo e categoria vengono proposti in automatico e sono modificabili; i prezzi in valuta estera sono convertiti in euro. Il backtest usa lo stesso motore dei portafogli modello, con imposte per tipo di strumento (le plusvalenze di azioni ed ETC compensano le minusvalenze, quelle degli ETF no; dividendi e cedole tassati all'incasso, con la ritenuta estera sulle azioni straniere), confronto con il portafoglio modello del profilo sullo stesso periodo e una **verifica di coerenza con il profilo** (quota azionaria, volatilità, concentrazione, cambio, lunghezza della storia). Per lo stesso portafoglio: simulazione Monte Carlo degli obiettivi (con almeno 5 anni di storia comune) e **report PDF** dedicato.
 - **Report PDF** di 6 pagine in italiano, con intestazione neutra, grafici, rischi, metodologia e glossario.
 - **Analisi avanzate**: stress test parametrici (azioni −20%, tassi +1%, oro −10%) ed episodi storici reali (Covid 2020, tassi 2022 e, con la storia estesa, 2000-2002, 2008, 2011), frontiera efficiente vincolata con i suoi limiti spiegati, confronto affiancato tra due profili, scenari di mercato nel Monte Carlo, salvataggio e caricamento della configurazione in JSON.
-- **Onestà sui dati**: se mancano i dati reali l'app usa un dataset sintetico solo con un banner rosso ben visibile; ISIN e TER sono marcati come da verificare sui KID.
+- **Onestà sui dati**: se mancano i dati reali l'app usa un dataset sintetico solo con un banner rosso ben visibile; ISIN e TER degli ETF sono verificati sulle pagine degli emittenti, con la data della verifica.
 
 ## Come funziona
 
@@ -114,7 +114,8 @@ python scripts/refresh_data.py
 Lo script scarica lo storico completo dei 6 ETF, verifica la presenza delle distribuzioni per gli ETF a distribuzione, valida le serie, scarica le fonti della storia estesa (fondi indice e oro da Yahoo Finance, rendimenti e cambi dalla BCE, tassi OCSE da FRED) e aggiorna sia la cache locale (`data/cache/`, esclusa da git) sia l'istantanea versionata (`data/sample/`) usata dall'app pubblicata. Se una fonte non risponde, i dati salvati in precedenza restano in uso. Dopo l'aggiornamento:
 
 ```bash
-python scripts/make_sample_report.py     # rigenera docs/sample_report.pdf
+python scripts/make_sample_report.py          # rigenera docs/sample_report.pdf
+python scripts/make_custom_sample_report.py   # rigenera docs/sample_custom_report.pdf (scarica i prezzi)
 ```
 
 Per rigenerare gli screenshot (strumento facoltativo, non incluso nelle dipendenze):
@@ -154,7 +155,7 @@ python scripts/take_screenshots.py --only-builder   # solo "Costruisci il portaf
 │   ├── formatting.py           # formattazione italiana (1.234,56 €, 12,3%, gg/mm/aaaa)
 │   ├── client_config.py        # salvataggio/caricamento JSON
 │   ├── state.py · ui.py        # stato di sessione e componenti Streamlit
-├── scripts/                    # refresh_data.py · make_sample_report.py · take_screenshots.py
+├── scripts/                    # refresh_data.py · make_sample_report.py · make_custom_sample_report.py · take_screenshots.py
 ├── tests/                      # 280+ test unitari e di integrazione (AppTest)
 ├── data/sample/                # istantanea reale dei prezzi (parquet) + metadati
 ├── docs/                       # sample_report.pdf · screenshots/ · linkedin_post.md
@@ -165,16 +166,16 @@ python scripts/take_screenshots.py --only-builder   # solo "Costruisci il portaf
 
 ## Universo di investimento
 
-| Classe di attivo | ETF (Borsa Italiana, EUR) | Ticker | ISIN | Proventi | TER indicativo |
+| Classe di attivo | ETF (Borsa Italiana, EUR) | Ticker | ISIN | Proventi | TER |
 |---|---|---|---|---|---|
 | Azionario Globale Sviluppati | iShares Core MSCI World | SWDA.MI | IE00B4L5Y983 | Accumulazione | 0,20% |
-| Azionario Mercati Emergenti | iShares Core MSCI EM IMI | EIMI.MI | IE00BKM4GZ66 | Accumulazione | 0,18%* |
+| Azionario Mercati Emergenti | iShares Core MSCI EM IMI | EIMI.MI | IE00BKM4GZ66 | Accumulazione | 0,18% |
 | Obbligazionario Governativo Euro | iShares Core € Govt Bond | SEGA.MI | IE00B4WXJJ64 | Distribuzione | 0,07% |
 | Obbligazionario Corporate Euro | iShares Core € Corp Bond | IEAC.MI | IE00B3F81R35 | Distribuzione | 0,09% |
 | Oro fisico | Invesco Physical Gold ETC | SGLD.MI | IE00B579F325 | — (ETC) | 0,12% |
 | Monetario Euro | Xtrackers II EUR Overnight Rate Swap 1C | XEON.MI | LU0290358497 | Accumulazione | 0,10% |
 
-ISIN verificati su fonti pubbliche il 29/11/2026. **TER indicativi, da verificare sul KID dell'emittente** (*per EIMI non confermato da una fonte pubblica). Gli strumenti sono citati solo a scopo illustrativo.
+ISIN e TER verificati il 17/12/2026 sulle pagine prodotto degli emittenti (iShares/BlackRock, Invesco, DWS Xtrackers) e su fonti pubbliche concordanti. I costi possono cambiare: fa fede il KID più recente dell'emittente. Gli strumenti sono citati solo a scopo illustrativo.
 
 ## Metodologia in sintesi
 

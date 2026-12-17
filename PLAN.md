@@ -73,4 +73,6 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Fase 2: singole obbligazioni valutate dalla curva BCE (Svensson + spread paese), verificate contro un ETF sui BTP
 - [x] Portafoglio libero nel Monte Carlo (minimo 5 anni di storia) e nel report PDF dedicato
 - [x] Scheda "Portafoglio libero" nella pagina Metodologia; curva BCE nello script di aggiornamento
+- [x] Screenshot della pagina nel README; report di esempio del portafoglio libero in `docs/`
+- [x] ISIN e TER dei 6 ETF verificati sulle pagine degli emittenti (17/12/2026)
 

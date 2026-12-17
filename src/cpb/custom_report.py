@@ -86,12 +86,17 @@ class CustomReportInputs:
 # ---------------------------------------------------------------------------
 # Charts
 # ---------------------------------------------------------------------------
+def _short(name: str, limit: int = 48) -> str:
+    """Name trimmed to ``limit`` characters, with an ellipsis when cut."""
+    return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
+
+
 def chart_composition(result: BuilderResult) -> io.BytesIO:
     """Weights by instrument, coloured by category."""
     _setup_matplotlib()
     w = result.weights.sort_values()
     fig, ax = plt.subplots(figsize=(7.0, 0.3 * len(w) + 0.7))
-    names = [result.instruments[t].name[:48] for t in w.index]
+    names = [_short(result.instruments[t].name) for t in w.index]
     colors = [charts.CATEGORY_COLORS[result.instruments[t].category] for t in w.index]
     ax.barh(names, w.to_numpy(), color=colors, height=0.6)
     for y, v in enumerate(w.to_numpy()):

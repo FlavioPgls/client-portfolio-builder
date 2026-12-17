@@ -21,6 +21,7 @@ Formato: data · scelta · motivo · alternative scartate.
 - **Scelta:** ISIN inseriti dopo verifica incrociata su fonti pubbliche (justETF, pagine prodotto BlackRock/iShares, Invesco, DWS/Xtrackers e aggregatori) il 29/11/2026; i nomi dei fondi coincidono con quelli restituiti da Yahoo Finance. I TER sono riportati come **assunzioni indicative** con il commento "indicativo, da verificare sul KID dell'emittente".
 - **Motivo:** onestà sui dati. Per EIMI il TER (0,18%) non è stato confermato da una fonte nella ricerca: è segnalato esplicitamente come non confermato.
 - **Alternative scartate:** lasciare gli ISIN vuoti (sarebbe stato meno utile, dato che la verifica è stata possibile).
+- **Aggiornamento:** superata dalla verifica del 17/12/2026 (voce «Verifica di ISIN e TER» più sotto): tutti i TER, compreso quello di EIMI, sono confermati.
 
 ### 2026-11-29 · Prezzi rettificati (rendimento totale)
 - **Scelta:** si usa il prezzo di chiusura rettificato (`auto_adjust=True` di yfinance). Per gli ETF a distribuzione (SEGA, IEAC) la rettifica reinveste le cedole nel prezzo, approssimando il rendimento totale; per quelli ad accumulazione (SWDA, EIMI, XEON) e per l'ETC sull'oro il prezzo rettificato coincide con quello di mercato.
@@ -141,3 +142,10 @@ Formato: data · scelta · motivo · alternative scartate.
 - **Motivo:** in una prova con 38 mesi favorevoli la simulazione dava il 100% di probabilità di raggiungere l'obiettivo: un numero fuorviante per un cliente.
 - **Report:** modulo `custom_report.py` con lo stesso stile del report dei modelli: composizione, verifica di coerenza, backtest (metriche principali) con confronto, obiettivi se simulati, rischi e metodologia, glossario esteso a prezzo teorico, duration e spread.
 
+### 2026-12-17 · Verifica di ISIN e TER
+- **Scelta:** ISIN e TER dei 6 ETF ricontrollati il 17/12/2026 sulle pagine prodotto degli emittenti (iShares/BlackRock, Invesco, DWS Xtrackers) e su fonti indipendenti (justETF, etfstream, test.de, ABN AMRO). Tutti i valori coincidono con quelli già in uso: SWDA 0,20%, EIMI 0,18%, SEGA 0,07%, IEAC 0,09%, SGLD 0,12%, XEON 0,10%. Il TER di EIMI, prima segnalato come non confermato, è letto direttamente sulla pagina iShares della classe USD ad accumulazione; l'ISIN IE00BKM4GZ66 compare nel nome del KID ufficiale.
+- **Conseguenza:** le diciture "indicativo, da verificare" sono sostituite da una nota unica (`config.INSTRUMENT_DATA_NOTE`) con la data della verifica, usata da app e report. Resta l'avvertenza che i costi possono cambiare e che fa fede il KID più recente.
+
+### 2026-12-17 · Report di esempio del portafoglio libero
+- **Scelta:** `docs/sample_custom_report.pdf`, generato da `scripts/make_custom_sample_report.py` con dati reali: VWCE 35%, ENI 10%, oro fisico 10%, un BTP 3% 03/2034 teorico 30% e una societaria 2,5% 06/2031 teorica (+120 pb) 15%, profilo Bilanciato, imposte attive. Periodo 31/07/2019 – 30/11/2026.
+- **Onestà sui dati:** le due obbligazioni sono titoli **illustrativi** senza ISIN, non emissioni reali, e sono etichettate "(stima)" ovunque.

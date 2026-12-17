@@ -14,6 +14,7 @@ import streamlit as st
 from cpb import portfolio as pf
 from cpb import profiling
 from cpb.analysis import BACKTEST_DEFAULTS, GOAL_DEFAULTS
+from cpb.builder import BUILDER_DEFAULTS
 from cpb.client_config import ClientConfig
 
 ANSWERS = "cpb_answers"
@@ -26,6 +27,9 @@ BT_PARAMS = "cpb_bt_params"
 GOAL_PARAMS = "cpb_goal_params"
 CLIENT_NAME = "cpb_client_name"
 HISTORY_MODE = "cpb_history_mode"
+FREE_ROWS = "cpb_free_rows"
+FREE_PARAMS = "cpb_free_params"
+FREE_VERSION = "cpb_free_version"
 
 
 def history_mode() -> str:
@@ -159,3 +163,33 @@ def import_config(cfg: ClientConfig) -> None:
     st.session_state[BT_PARAMS] = dict(cfg.backtest)
     st.session_state[GOAL_PARAMS] = dict(cfg.goal)
     st.session_state[CLIENT_NAME] = cfg.client_name
+
+
+# ---------------------------------------------------------------------------
+# Custom-portfolio builder
+# ---------------------------------------------------------------------------
+def free_rows() -> list[dict[str, Any]]:
+    """Rows of the custom-portfolio table (plain dicts, one per instrument)."""
+    return [dict(r) for r in st.session_state.get(FREE_ROWS, [])]
+
+
+def set_free_rows(rows: list[dict[str, Any]], structural: bool = True) -> None:
+    """Store the custom-portfolio rows; ``structural`` resets the table widget."""
+    st.session_state[FREE_ROWS] = [dict(r) for r in rows]
+    if structural:
+        st.session_state[FREE_VERSION] = free_version() + 1
+
+
+def free_version() -> int:
+    """Version of the table widget (bumped when rows are added, removed or rescaled)."""
+    return int(st.session_state.get(FREE_VERSION, 0))
+
+
+def free_params() -> dict[str, Any]:
+    """Parameters of the custom-portfolio analysis."""
+    return {**BUILDER_DEFAULTS, **st.session_state.get(FREE_PARAMS, {})}
+
+
+def set_free_params(params: dict[str, Any]) -> None:
+    """Store the parameters of the custom-portfolio analysis."""
+    st.session_state[FREE_PARAMS] = dict(params)

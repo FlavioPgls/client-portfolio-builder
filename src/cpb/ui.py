@@ -20,6 +20,7 @@ PAGES = {
     "report": "pages/5_Report_PDF.py",
     "methodology": "pages/6_Metodologia_e_Limiti.py",
     "advanced": "pages/7_Analisi_Avanzate.py",
+    "builder": "pages/8_Costruisci_Portafoglio.py",
 }
 
 _CSS = """
@@ -44,6 +45,7 @@ NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("profiling", "Profilazione", ":material/person_search:"),
     ("portfolio", "Portafoglio", ":material/pie_chart:"),
     ("backtest", "Backtest", ":material/show_chart:"),
+    ("builder", "Costruisci il portafoglio", ":material/construction:"),
     ("goals", "Obiettivi e Monte Carlo", ":material/flag:"),
     ("advanced", "Analisi avanzate", ":material/science:"),
     ("report", "Report PDF", ":material/picture_as_pdf:"),

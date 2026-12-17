@@ -1,7 +1,7 @@
 {
   "source": "Yahoo Finance (yfinance)",
   "synthetic": false,
-  "updated_at": "2026-11-29T10:16:54+00:00",
+  "updated_at": "2026-12-17T22:22:03+00:00",
   "tickers": {
     "eq_global": "SWDA.MI",
     "eq_em": "EIMI.MI",
@@ -19,12 +19,12 @@
     "cash": "2008-01-02"
   },
   "last_dates": {
-    "eq_global": "2026-11-27",
-    "eq_em": "2026-11-27",
-    "bond_gov": "2026-11-27",
-    "bond_corp": "2026-11-27",
-    "gold": "2026-11-27",
-    "cash": "2026-11-27"
+    "eq_global": "2026-12-17",
+    "eq_em": "2026-12-17",
+    "bond_gov": "2026-12-17",
+    "bond_corp": "2026-12-17",
+    "gold": "2026-12-17",
+    "cash": "2026-12-17"
   },
   "price_field": "Close rettificato per dividendi e split (yfinance auto_adjust=True)",
   "notes": [

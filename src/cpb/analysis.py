@@ -149,6 +149,17 @@ def _metric_rows(
         ("Costi di transazione totali", r.total_costs, fmt_eur(r.total_costs, 0)),
         ("Commissioni totali (TER / consulenza)", r.total_fees, fmt_eur(r.total_fees, 0)),
         ("Imposte pagate sui ribilanciamenti", r.total_taxes, fmt_eur(r.total_taxes, 0)),
+        *(
+            [
+                (
+                    "Imposte su dividendi e cedole",
+                    r.total_income_taxes,
+                    fmt_eur(r.total_income_taxes, 0),
+                )
+            ]
+            if r.income_taxes is not None
+            else []
+        ),
         ("Imposta di bollo pagata", r.total_stamp_duty, fmt_eur(r.total_stamp_duty, 0)),
         ("Imposte stimate alla liquidazione", r.liquidation_tax, fmt_eur(r.liquidation_tax, 0)),
         (

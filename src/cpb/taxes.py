@@ -13,6 +13,11 @@ Rules implemented (a deliberate simplification, documented in the app):
   year end;
 * distributions of distributing ETFs are treated as reinvested (adjusted prices) and
   therefore taxed only when the position is sold: in reality they are taxed when paid.
+  The custom-portfolio builder (``builder.py``) taxes dividends and distributions when
+  paid instead, through ``BacktestConfig.income_tax_drag``.
+
+Custom instruments carry their own ``TaxRule`` (rate and whether gains can absorb losses):
+gains on single stocks and ETCs are *redditi diversi*, gains on ETFs are not.
 """
 
 from __future__ import annotations
@@ -33,9 +38,28 @@ ETC_CLASSES: frozenset[str] = frozenset({config.GOLD})
 REDUCED_RATE_CLASSES: frozenset[str] = frozenset({config.BOND_GOV})
 
 
+@dataclass(frozen=True)
+class TaxRule:
+    """Tax treatment of the realised gains of one instrument.
+
+    Attributes:
+        rate: Tax rate on realised gains (decimal).
+        offsets_losses: True if gains are *redditi diversi* and can absorb the loss
+            carry-forward (single stocks, bonds, ETCs); False for ETFs.
+    """
+
+    rate: float
+    offsets_losses: bool
+
+
 def tax_rate(asset_class: str) -> float:
     """Tax rate on realised gains for an asset class."""
     return GOVT_BOND_RATE if asset_class in REDUCED_RATE_CLASSES else CAPITAL_GAINS_RATE
+
+
+def default_rule(asset_class: str) -> TaxRule:
+    """Tax rule of a model-portfolio asset class."""
+    return TaxRule(rate=tax_rate(asset_class), offsets_losses=asset_class in ETC_CLASSES)
 
 
 def blended_rate(weights: Mapping[str, float]) -> float:
@@ -82,10 +106,19 @@ class LossCarryForward:
 
 @dataclass
 class TaxLedger:
-    """Tax state of a portfolio: the loss carry-forward."""
+    """Tax state of a portfolio: the loss carry-forward.
+
+    ``rules`` maps instrument keys to their ``TaxRule``; keys without a rule are treated
+    as asset classes of the model portfolios (see ``default_rule``).
+    """
 
     losses: LossCarryForward = field(default_factory=LossCarryForward)
     paid: float = 0.0
+    rules: Mapping[str, TaxRule] = field(default_factory=dict)
+
+    def rule(self, asset: str) -> TaxRule:
+        """Tax rule of an instrument (explicit rule, else the asset-class default)."""
+        return self.rules.get(asset) or default_rule(asset)
 
     def tax_due(self, gains: Mapping[str, float], year: int, commit: bool = True) -> float:
         """Tax on a set of realised gains (negative = losses) in ``year``.
@@ -100,10 +133,11 @@ class TaxLedger:
         for asset, gain in gains.items():
             if gain <= 0:
                 continue
+            rule = ledger.rule(asset)
             taxable = gain
-            if asset in ETC_CLASSES:
+            if rule.offsets_losses:
                 taxable -= ledger.losses.use(year, gain)
-            tax += tax_rate(asset) * taxable
+            tax += rule.rate * taxable
         if commit:
             self.paid += tax
         return tax

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,7 +87,8 @@ class ValidationReport:
 class MarketData:
     """Validated, aligned market data with returns computed once.
 
-    Columns of every frame are asset-class keys (see ``config.ASSET_CLASSES``).
+    Columns of every frame are asset-class keys (see ``config.ASSET_CLASSES``) for the
+    model portfolios, or tickers for a custom portfolio (``builder.py``).
     """
 
     prices: pd.DataFrame
@@ -329,12 +330,22 @@ def monthly_prices_from_daily(prices: pd.DataFrame) -> pd.DataFrame:
     return prices.groupby(idx.to_period("M")).tail(1)
 
 
-def build_market_data(raw: pd.DataFrame, metadata: DataMetadata) -> MarketData:
-    """Run the whole validation pipeline and compute daily and monthly returns once."""
-    missing = [c for c in config.ASSET_CLASSES if c not in raw.columns]
+def build_market_data(
+    raw: pd.DataFrame, metadata: DataMetadata, columns: Sequence[str] | None = None
+) -> MarketData:
+    """Run the whole validation pipeline and compute daily and monthly returns once.
+
+    Args:
+        raw: Raw prices, one column per instrument.
+        metadata: Provenance of the prices.
+        columns: Columns to keep, in order (default: the six model asset classes).
+    """
+    wanted = list(config.ASSET_CLASSES if columns is None else columns)
+    missing = [c for c in wanted if c not in raw.columns]
     if missing:
-        raise ValueError(f"Classi di attivo mancanti nei dati: {', '.join(missing)}")
-    raw = raw[list(config.ASSET_CLASSES)]
+        label = "Classi di attivo" if columns is None else "Strumenti"
+        raise ValueError(f"{label} mancanti nei dati: {', '.join(missing)}")
+    raw = raw[wanted]
     cleaned, report = clean_prices(raw)
     metadata.first_dates = {k: v.strftime("%Y-%m-%d") for k, v in first_valid_dates(raw).items()}
     metadata.last_dates = {

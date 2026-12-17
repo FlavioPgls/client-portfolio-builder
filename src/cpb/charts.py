@@ -47,6 +47,13 @@ ASSET_COLORS: dict[str, str] = {
     config.CASH: "#6250d6",
 }
 
+CATEGORY_COLORS: dict[str, str] = {
+    "Azionario": "#256abf",
+    "Obbligazionario": "#1baf7a",
+    "Alternativi": "#eda100",
+    "Monetario": "#6250d6",
+}
+
 BLUE_RAMP = ("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#1c5cab", "#104281")
 DIVERGING = [[0.0, "#B5483F"], [0.5, "#f0efec"], [1.0, "#1c5cab"]]
 FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
@@ -125,16 +132,29 @@ def _zero_line(fig: go.Figure) -> None:
 # ---------------------------------------------------------------------------
 # Portfolio composition
 # ---------------------------------------------------------------------------
-def allocation_bar(weights: pd.Series, title: str = "Composizione del portafoglio") -> go.Figure:
-    """Horizontal bars of the weights, largest at the top, with direct % labels."""
+def allocation_bar(
+    weights: pd.Series,
+    title: str = "Composizione del portafoglio",
+    labels: Mapping[str, str] | None = None,
+    colors: Mapping[str, str] | None = None,
+) -> go.Figure:
+    """Horizontal bars of the weights, largest at the top, with direct % labels.
+
+    ``labels`` and ``colors`` map keys to display names and colours (default: asset classes).
+    """
     w = weights[weights > 0].sort_values()
-    labels = [config.ASSET_CLASS_LABELS[k] for k in w.index]
+    names = dict(labels or {})
+    palette = {**ASSET_COLORS, **dict(colors or {})}
+    bar_labels = [names.get(k, config.ASSET_CLASS_LABELS.get(k, k)) for k in w.index]
     fig = go.Figure(
         go.Bar(
             x=w.to_numpy(),
-            y=labels,
+            y=bar_labels,
             orientation="h",
-            marker={"color": [ASSET_COLORS[k] for k in w.index], "cornerradius": 4},
+            marker={
+                "color": [palette.get(k, PORTFOLIO_COLOR) for k in w.index],
+                "cornerradius": 4,
+            },
             text=[fmt_pct(v) for v in w.to_numpy()],
             textposition="outside",
             cliponaxis=False,
@@ -282,7 +302,11 @@ def rolling_chart(
     return fig
 
 
-def correlation_heatmap(corr: pd.DataFrame, source: str = config.DATA_SOURCE_NOTE) -> go.Figure:
+def correlation_heatmap(
+    corr: pd.DataFrame,
+    source: str = config.DATA_SOURCE_NOTE,
+    title: str = "Correlazioni tra classi di attivo (rendimenti mensili)",
+) -> go.Figure:
     """Correlation matrix with annotated cells (diverging scale, grey at zero)."""
     labels = [config.ASSET_CLASS_SHORT.get(c, c) for c in corr.columns]
     z = corr.to_numpy()
@@ -304,18 +328,16 @@ def correlation_heatmap(corr: pd.DataFrame, source: str = config.DATA_SOURCE_NOT
             hovertemplate="%{y} / %{x}: %{text}<extra></extra>",
         )
     )
-    _layout(
-        fig,
-        "Correlazioni tra classi di attivo (rendimenti mensili)",
-        source=source,
-        legend=False,
-        height=460,
-    )
+    _layout(fig, title, source=source, legend=False, height=max(460, 140 + 42 * len(labels)))
     fig.update_yaxes(autorange="reversed", gridcolor=SURFACE)
     return fig
 
 
-def contribution_chart(table: pd.DataFrame, source: str = config.DATA_SOURCE_NOTE) -> go.Figure:
+def contribution_chart(
+    table: pd.DataFrame,
+    source: str = config.DATA_SOURCE_NOTE,
+    title: str = "Contributo al risultato per classe di attivo (€)",
+) -> go.Figure:
     """Euro P&L by asset class and frictions (green gains, red losses, signed labels)."""
     t = table.iloc[::-1]
     colors = [POSITIVE if v >= 0 else NEGATIVE for v in t["Euro"]]
@@ -333,7 +355,7 @@ def contribution_chart(table: pd.DataFrame, source: str = config.DATA_SOURCE_NOT
     )
     _layout(
         fig,
-        "Contributo al risultato per classe di attivo (€)",
+        title,
         source=source,
         legend=False,
         height=120 + 44 * len(t),

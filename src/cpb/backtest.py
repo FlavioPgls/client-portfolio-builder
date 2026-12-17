@@ -23,6 +23,9 @@ Mechanics
   taxed immediately (regime amministrato) with average-cost basis; the tax is paid from the
   portfolio. The tax that would be due on liquidation is reported separately. The
   **imposta di bollo** is charged pro-rata at each year end and on the last day.
+* **Taxes on income** (optional ``income_tax_drag``): for custom portfolios, dividends and
+  distributions are taxed when paid. The drag is the tax paid on each date as a fraction of
+  the position value of the previous day; it reduces the holdings like a fee.
 * Performance is measured with **time-weighted returns** (contributions excluded):
   ``r_t = (V_t - F_t) / V_{t-1} - 1``. Costs, fees, taxes and stamp duty paid from the
   portfolio reduce it.
@@ -30,13 +33,14 @@ Mechanics
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 
 from cpb import config
-from cpb.taxes import TaxLedger
+from cpb.taxes import TaxLedger, TaxRule
 
 REBALANCE_EVERY_MONTHS: dict[str, int | None] = {
     "none": None,
@@ -62,6 +66,10 @@ class BacktestConfig:
         band_threshold: Absolute weight deviation that triggers a rebalance in "bands" mode.
         apply_taxes: Apply simplified Italian capital-gains taxation to realised gains.
         stamp_duty_rate: Annual stamp duty on portfolio value (0.002 = 0.20%), 0 = none.
+        ters: TER of each instrument (decimal); missing keys fall back to the model ETFs.
+        tax_rules: Tax rule of each instrument; missing keys fall back to asset classes.
+        income_tax_drag: Tax on dividends/distributions paid on each date, as a fraction of
+            the previous day's position value (index = dates, columns = instruments).
     """
 
     weights: pd.Series
@@ -74,6 +82,9 @@ class BacktestConfig:
     band_threshold: float = 0.05
     apply_taxes: bool = False
     stamp_duty_rate: float = 0.0
+    ters: Mapping[str, float] | None = None
+    tax_rules: Mapping[str, TaxRule] | None = None
+    income_tax_drag: pd.DataFrame | None = None
 
     def __post_init__(self) -> None:
         if self.rebalancing not in REBALANCE_EVERY_MONTHS:
@@ -115,6 +126,7 @@ class BacktestResult:
     cost_basis: pd.Series | None = None
     liquidation_tax: float = 0.0
     loss_carryforward: float = 0.0
+    income_taxes: pd.Series | None = None
 
     @property
     def weights(self) -> pd.DataFrame:
@@ -145,6 +157,11 @@ class BacktestResult:
     def total_taxes(self) -> float:
         """Capital-gains taxes paid during the backtest (excluding liquidation)."""
         return 0.0 if self.taxes is None else float(self.taxes.sum())
+
+    @property
+    def total_income_taxes(self) -> float:
+        """Taxes paid on dividends and distributions (euro)."""
+        return 0.0 if self.income_taxes is None else float(self.income_taxes.sum())
 
     @property
     def total_stamp_duty(self) -> float:
@@ -199,10 +216,18 @@ def _daily_fee_fractions(
     """Fee accrued each day as a fraction of value, per asset (shape T x N)."""
     annual = np.full(len(columns), cfg.extra_annual_fee, dtype=float)
     if cfg.apply_ter:
-        annual += np.array([config.INSTRUMENTS[c].ter for c in columns])
+        annual += np.array([_ter(c, cfg.ters) for c in columns])
     days = np.diff(dates.to_numpy()).astype("timedelta64[D]").astype(float)
     days = np.r_[0.0, days]
     return np.outer(days / config.DAYS_PER_YEAR, annual)
+
+
+def _ter(key: str, ters: Mapping[str, float] | None) -> float:
+    """TER of an instrument: explicit value, else the model ETF of the asset class, else 0."""
+    if ters is not None and key in ters:
+        return float(ters[key])
+    inst = config.INSTRUMENTS.get(key)
+    return inst.ter if inst is not None else 0.0
 
 
 def _rebalance_trades(
@@ -269,7 +294,15 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
     w = weights.to_numpy(dtype=float)
     growth = px.to_numpy() / np.vstack([px.to_numpy()[:1], px.to_numpy()[:-1]])
     fee_frac = _daily_fee_fractions(dates, cfg, columns)
-    net_growth = growth * (1.0 - fee_frac)
+    drag = np.zeros_like(growth)
+    if cfg.income_tax_drag is not None:
+        drag = (
+            cfg.income_tax_drag.reindex(index=dates, columns=columns)
+            .fillna(0.0)
+            .to_numpy(dtype=float, copy=True)
+        )
+        drag[0] = 0.0  # income before the first purchase does not belong to the portfolio
+    net_growth = growth * (1.0 - fee_frac) - drag
     contrib_mask, rebal_mask = event_schedule(dates, cfg.rebalancing)
     if cfg.monthly_contribution <= 0:
         contrib_mask = np.zeros_like(contrib_mask)
@@ -280,7 +313,7 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
         stamp_mask[0] = False
         stamp_mask[-1] = True  # pro-rata charge on the last day
     tc = cfg.transaction_cost_bps / 10_000.0
-    ledger = TaxLedger() if cfg.apply_taxes else None
+    ledger = TaxLedger(rules=dict(cfg.tax_rules or {})) if cfg.apply_taxes else None
 
     n_days, n_assets = growth.shape
     holdings = np.empty((n_days, n_assets))
@@ -345,6 +378,7 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
     prev_holdings = np.vstack([holdings[:1], holdings[:-1]])
     fees = (prev_holdings * growth * fee_frac).sum(axis=1)
     fees[0] = 0.0
+    income_taxes = (prev_holdings * drag).sum(axis=1)
     pnl = (prev_holdings * (growth - 1.0)).sum(axis=0)
 
     liquidation_tax = 0.0
@@ -386,6 +420,11 @@ def run_backtest(prices: pd.DataFrame, cfg: BacktestConfig) -> BacktestResult:
         cost_basis=pd.Series(basis, index=columns).reindex(cfg.weights.index, fill_value=0.0),
         liquidation_tax=liquidation_tax,
         loss_carryforward=carry,
+        income_taxes=(
+            pd.Series(income_taxes, index=dates, name="imposte_proventi")
+            if cfg.income_tax_drag is not None
+            else None
+        ),
     )
 
 
@@ -412,9 +451,17 @@ def benchmark_weights(name: str) -> pd.Series:
     return pd.Series({k: float(raw.get(k, 0.0)) for k in config.ASSET_CLASSES}, dtype=float)
 
 
-def contribution_table(result: BacktestResult) -> pd.DataFrame:
-    """Euro P&L by asset class, plus costs, fees and taxes, reconciling to the total gain."""
-    labels = {k: config.ASSET_CLASS_LABELS[k] for k in result.pnl_by_asset.index}
+def contribution_table(
+    result: BacktestResult, labels: Mapping[str, str] | None = None
+) -> pd.DataFrame:
+    """Euro P&L by instrument, plus costs, fees and taxes, reconciling to the total gain.
+
+    ``labels`` maps instrument keys to display names (default: asset-class labels).
+    """
+    names = dict(labels or {})
+    labels = {
+        k: names.get(k, config.ASSET_CLASS_LABELS.get(k, k)) for k in result.pnl_by_asset.index
+    }
     rows = [
         {"Voce": labels[k], "Euro": float(v)}
         for k, v in result.pnl_by_asset.items()
@@ -425,6 +472,8 @@ def contribution_table(result: BacktestResult) -> pd.DataFrame:
         rows.append({"Voce": "Commissioni (TER / consulenza)", "Euro": -result.total_fees})
     if result.total_taxes > 0:
         rows.append({"Voce": "Imposte sulle plusvalenze realizzate", "Euro": -result.total_taxes})
+    if result.total_income_taxes > 0:
+        rows.append({"Voce": "Imposte su dividendi e cedole", "Euro": -result.total_income_taxes})
     if result.total_stamp_duty > 0:
         rows.append({"Voce": "Imposta di bollo", "Euro": -result.total_stamp_duty})
     table = pd.DataFrame(rows)

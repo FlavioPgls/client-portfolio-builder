@@ -27,6 +27,7 @@ Un report di esempio generato con dati reali è in [`docs/sample_report.pdf`](do
 - **Backtest** con ribilanciamento (nessuno, annuale, semestrale, trimestrale o **a bande di tolleranza**), costi di transazione in punti base, piano di accumulo (PAC) opzionale, commissione annua aggiuntiva, **imposte italiane semplificate** (26% / 12,5% sui titoli di Stato, costo medio, "zainetto" delle minusvalenze, bollo 0,20%) e confronto con tre benchmark e tra le regole di ribilanciamento. Metriche: CAGR, volatilità, Sharpe, Sortino, massimo drawdown con date di picco, minimo e recupero, Calmar, VaR e CVaR storici al 95%, migliori e peggiori mesi e anni, rendimenti mobili, correlazioni, contributo in euro per classe e IRR. Tabella scaricabile in CSV.
 - **Obiettivi e Monte Carlo**: 10.000 percorsi mensili (bootstrap a blocchi oppure normale multivariata) con seme fisso, prudenza sui rendimenti attesi, inflazione, fan chart nominale e reale, probabilità di successo, shortfall atteso, analisi di sensibilità per versamento e orizzonte, **versamento mensile necessario** calcolato per bisezione, **fase di prelievo (decumulo)** con probabilità che il patrimonio duri e prelievo sostenibile calcolato in modo esatto, imposte stimate, sintesi in linguaggio semplice.
 - **Storia estesa dal 2000** (mensile): prima dell'arrivo di ciascun ETF si usano fondi indice e proxy convertiti in euro (Yahoo Finance, Banca centrale europea, OCSE), con la qualità della ricostruzione misurata e mostrata. Include bolla dot-com, crisi del 2008 e del 2011.
+- **Costruisci il tuo portafoglio**: si parte da zero o dal portafoglio modello e si aggiungono **azioni, ETF ed ETC** cercandoli per nome, ticker o ISIN (Yahoo Finance). Tipo e categoria vengono proposti in automatico e sono modificabili; i prezzi in valuta estera sono convertiti in euro. Il backtest usa lo stesso motore dei portafogli modello, con imposte per tipo di strumento (le plusvalenze di azioni ed ETC compensano le minusvalenze, quelle degli ETF no; dividendi e cedole tassati all'incasso, con la ritenuta estera sulle azioni straniere), confronto con il portafoglio modello del profilo sullo stesso periodo e una **verifica di coerenza con il profilo** (quota azionaria, volatilità, concentrazione, cambio, lunghezza della storia).
 - **Report PDF** di 6 pagine in italiano, con intestazione neutra, grafici, rischi, metodologia e glossario.
 - **Analisi avanzate**: stress test parametrici (azioni −20%, tassi +1%, oro −10%) ed episodi storici reali (Covid 2020, tassi 2022 e, con la storia estesa, 2000-2002, 2008, 2011), frontiera efficiente vincolata con i suoi limiti spiegati, confronto affiancato tra due profili, scenari di mercato nel Monte Carlo, salvataggio e caricamento della configurazione in JSON.
 - **Onestà sui dati**: se mancano i dati reali l'app usa un dataset sintetico solo con un banner rosso ben visibile; ISIN e TER sono marcati come da verificare sui KID.
@@ -125,6 +126,7 @@ python scripts/take_screenshots.py
 ├── app.py                      # entry point: home (menu laterale in ui.setup_page)
 ├── pages/                      # 1 Profilazione · 2 Portafoglio · 3 Backtest · 4 Obiettivi
 │                               # 5 Report PDF · 6 Metodologia e limiti · 7 Analisi avanzate
+│                               # 8 Costruisci il portafoglio
 ├── src/cpb/
 │   ├── config.py               # universo ETF, pesi modello, profili, parametri
 │   ├── data.py                 # download, cache, validazione, allineamento, rendimenti
@@ -136,6 +138,9 @@ python scripts/take_screenshots.py
 │   ├── advanced.py             # stress test e frontiera efficiente
 │   ├── taxes.py                # imposte italiane semplificate e bollo
 │   ├── history.py              # storia estesa dal 2000 (indici e proxy)
+│   ├── universe.py             # strumenti liberi: ricerca, download, cambio, dividendi
+│   ├── builder.py              # analisi del portafoglio costruito dall'utente
+│   ├── suitability.py          # verifica di coerenza con il profilo
 │   ├── analysis.py             # analisi condivise tra pagine e report
 │   ├── report.py               # report PDF
 │   ├── charts.py               # grafici Plotly
@@ -143,7 +148,7 @@ python scripts/take_screenshots.py
 │   ├── client_config.py        # salvataggio/caricamento JSON
 │   ├── state.py · ui.py        # stato di sessione e componenti Streamlit
 ├── scripts/                    # refresh_data.py · make_sample_report.py · take_screenshots.py
-├── tests/                      # 200+ test unitari e di integrazione (AppTest)
+├── tests/                      # 260+ test unitari e di integrazione (AppTest)
 ├── data/sample/                # istantanea reale dei prezzi (parquet) + metadati
 ├── docs/                       # sample_report.pdf · screenshots/ · linkedin_post.md
 ├── .streamlit/config.toml      # tema
@@ -194,10 +199,12 @@ Python 3.12 · Streamlit · pandas · NumPy · SciPy · Plotly · yfinance · re
 
 ## Roadmap
 
-Realizzati: imposte italiane semplificate e bollo, storia estesa dal 2000 con indici e proxy, ribilanciamento a bande di tolleranza, fase di decumulo nel Monte Carlo.
+Realizzati: imposte italiane semplificate e bollo, storia estesa dal 2000 con indici e proxy, ribilanciamento a bande di tolleranza, fase di decumulo nel Monte Carlo, costruttore di portafogli liberi con azioni, ETF ed ETC (dividendi tassati all'incasso).
 
 Possibili sviluppi:
-- tassazione delle cedole all'incasso (serve lo storico separato delle distribuzioni);
+- singole obbligazioni (BTP) valutate dalla curva dei rendimenti BCE, come stima dichiarata;
+- analisi del portafoglio attuale del cliente da file CSV e confronto con il modello;
+- portafoglio libero anche nel Monte Carlo e nel report PDF;
 - spread creditizi storici per le obbligazioni societarie prima del 2008;
 - export del report anche in inglese;
 - strategie di prelievo dinamiche (es. regole a "guardrail") nel decumulo.

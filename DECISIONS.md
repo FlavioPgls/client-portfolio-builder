@@ -110,3 +110,22 @@ Formato: data · scelta · motivo · alternative scartate.
 
 ### 2026-11-29 · Report di esempio con imposte e prelievi
 - **Scelta:** `docs/sample_report.pdf` mostra il cliente fittizio con imposte attive e una fase di prelievo di 20 anni; la sezione "Rischi e avvertenze" non forza più un salto pagina se c'è spazio, così il report resta di 6 pagine.
+
+### 2026-12-17 · Costruttore di portafogli liberi (azioni, ETF, ETC)
+- **Scelta:** nuova pagina "Costruisci il portafoglio" con moduli dedicati (`universe.py`, `builder.py`, `suitability.py`). Il motore di backtest esistente è reso generico (TER, regole fiscali e imposte sui proventi per singolo strumento) invece di essere riscritto; i portafogli modello restano identici (tutti i test precedenti passano senza modifiche).
+- **Motivo:** il motore lavorava già su colonne qualsiasi; erano legati alle 6 classi fisse solo TER, fisco, etichette e caricamento dati.
+- **Alternative scartate:** generalizzare subito tutte le pagine (Monte Carlo, report) al portafoglio libero: rinviato, per non toccare il flusso principale già verificato.
+
+### 2026-12-17 · Dati degli strumenti liberi
+- **Scelta:** prezzi rettificati Yahoo Finance scaricati al momento (cache di 6 ore), convertiti in euro con il cambio Yahoo `EUR<valuta>=X` dello stesso giorno (riportato per al massimo 5 giorni festivi); valute in centesimi (GBp) gestite. Il periodo è quello comune a tutti gli strumenti, a mesi interi, e l'app dice quale strumento lo limita.
+- **Verifica:** il 17/12/2026 ricerca e download funzionano per azioni italiane (ENI.MI, ISP.MI dal 1995), azioni USA (AAPL, in USD), ETF esteri (VWCE.DE) ed ETC (SGLD.MI). Le singole obbligazioni del MOT **non** sono su Yahoo (es. IT0005398406): escluse da questa fase.
+- **Controllo di coerenza:** caricando nel costruttore i pesi del portafoglio modello si ottengono esattamente le stesse metriche del modello (scarto 0,0 punti).
+
+### 2026-12-17 · Fisco degli strumenti liberi
+- **Scelta:** aliquota 12,5% sulla quota di titoli di Stato indicata dall'utente, 26% sul resto; plusvalenze di azioni ed ETC = redditi diversi (compensano lo zainetto), plusvalenze di ETF = redditi di capitale (non compensano). Con le imposte attive dividendi e distribuzioni sono tassati all'incasso: rendimento da dividendo sul prezzo non rettificato del giorno prima × aliquota; per le azioni estere prima la ritenuta del paese d'origine (proposta 15% per le quotazioni USA, modificabile), poi il 26% sul netto.
+- **Limiti dichiarati:** niente crediti d'imposta, rimborsi di ritenute eccedenti né trattamento dei proventi reinvestiti negli ETF ad accumulazione oltre alla tassazione alla vendita.
+
+### 2026-12-17 · Verifica di coerenza con il profilo
+- **Scelta:** sei regole trasparenti con esito "in linea / attenzione / non in linea": quota azionaria oltre il massimo del profilo (non in linea), volatilità storica fuori dall'intervallo (sopra: non in linea; sotto: attenzione), singola azione oltre 10% (attenzione) o 20% (non in linea), oltre 30% in meno di 10 azioni (attenzione), quota in valuta diversa dall'euro oltre una soglia per profilo (10% / 20% / 35% / 50% / 100%), meno di 5 anni di storia (attenzione).
+- **Motivo:** le soglie su concentrazione, cambio e storia sono **ipotesi della demo**, dichiarate nell'app; la verifica non è una valutazione di adeguatezza MiFID.
+

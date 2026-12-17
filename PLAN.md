@@ -63,3 +63,13 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Fase di decumulo con prelievo sostenibile esatto
 - [x] Storia estesa mensile con proxy e misure di qualità della ricostruzione
 - [x] Pagine, report PDF, metodologia, README, LinkedIn aggiornati; nuovi test e screenshot
+
+## Fase 10 — Costruttore di portafogli liberi (fase 1: azioni, ETF, ETC)
+- [x] Motore generico: TER e regole fiscali per strumento, imposte su dividendi e cedole all'incasso
+- [x] Ricerca Yahoo, download con conversione in euro, rendimenti da dividendo
+- [x] Verifica di coerenza con il profilo e confronto con il portafoglio modello sullo stesso periodo
+- [x] Pagina "Costruisci il portafoglio" (ricerca, ticker, partenza dal modello, tabella modificabile)
+- [x] Test unitari e AppTest con download simulati; verifica nel browser con dati reali
+- [ ] Fase 2: singole obbligazioni valutate dalla curva BCE
+- [ ] Portafoglio libero nel Monte Carlo e nel report PDF
+

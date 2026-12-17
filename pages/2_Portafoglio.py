@@ -44,7 +44,7 @@ cols[3].metric("Monetario", fmt_pct(buckets["Monetario"]), border=True)
 cols[4].metric(
     "TER medio ponderato",
     fmt_pct(pf.weighted_ter(weights), 2),
-    help="Media dei TER indicativi ponderata per i pesi. Da verificare sui KID degli emittenti.",
+    help="Media dei TER ponderata per i pesi. " + config.INSTRUMENT_DATA_NOTE,
     border=True,
 )
 cols[5].metric(
@@ -80,16 +80,15 @@ st.markdown("##### Strumenti")
 table = pf.instruments_table(weights)
 display = table.assign(
     **{
-        "TER indicativo": table["TER indicativo"].map(lambda v: fmt_pct(v, 2)),
+        "TER": table["TER"].map(lambda v: fmt_pct(v, 2)),
         "Peso": table["Peso"].map(lambda v: fmt_pct(v, 1)),
     }
 )
 st.dataframe(display, hide_index=True, width="stretch")
 st.caption(
-    "TER **indicativi, da verificare sul KID dell'emittente**; ISIN verificati su fonti "
-    "pubbliche il 29/11/2026 e da ricontrollare prima di ogni uso. Il TER è già incorporato "
-    "nei prezzi degli ETF: nel backtest non viene sottratto una seconda volta, salvo scelta "
-    "esplicita."
+    config.INSTRUMENT_DATA_NOTE
+    + " Il TER è già incorporato nei prezzi degli ETF: nel backtest non viene sottratto una "
+    "seconda volta, salvo scelta esplicita."
 )
 
 with st.expander("Contributo di ciascuna classe al rischio del portafoglio"):

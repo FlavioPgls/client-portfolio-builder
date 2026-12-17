@@ -83,16 +83,13 @@ sovrano del 2011.
             "Ticker": i.ticker,
             "ISIN": i.isin,
             "Proventi": i.distribution,
-            "TER indicativo": fmt_pct(i.ter, 2),
+            "TER": fmt_pct(i.ter, 2),
             "Primo prezzo": fmt_date(md.metadata.first_dates.get(k)),
         }
         for k, i in config.INSTRUMENTS.items()
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.caption(
-        "ISIN verificati su fonti pubbliche il 29/11/2026; TER indicativi, da verificare sul KID "
-        "dell'emittente (per EIMI il TER non è stato confermato da una fonte pubblica)."
-    )
+    st.caption(config.INSTRUMENT_DATA_NOTE)
     if md.metadata.notes:
         with st.expander("Note dell'ultimo aggiornamento dati"):
             for note in md.metadata.notes:

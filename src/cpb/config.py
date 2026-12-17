@@ -1,6 +1,6 @@
 """Investment universe, model-portfolio weights, risk profiles and global parameters.
 
-Everything a user may reasonably want to tweak (tickers, TER assumptions, model weights,
+Everything a user may reasonably want to tweak (tickers, ISIN and TER, model weights,
 profile ranges, default parameters) lives here, in one place.
 """
 
@@ -74,10 +74,8 @@ class Instrument:
         name: Fund name as reported by the issuer / Yahoo Finance.
         isin: ISIN code (empty string if not verified).
         asset_class: Key of the asset class the instrument represents.
-        ter: Total expense ratio as a decimal (0.002 = 0.20%). Indicative assumption.
+        ter: Total expense ratio as a decimal (0.002 = 0.20%), see ``INSTRUMENT_DATA_NOTE``.
         distribution: "Accumulazione", "Distribuzione" or a short note for ETCs.
-        ter_note: Provenance / caveat for the TER figure.
-        isin_note: Provenance / caveat for the ISIN.
     """
 
     ticker: str
@@ -86,10 +84,6 @@ class Instrument:
     asset_class: str
     ter: float
     distribution: str
-    ter_note: str = "indicativo, da verificare sul KID dell'emittente"
-    isin_note: str = (
-        "verificato su fonti pubbliche il 29/11/2026; ricontrollare sul KID dell'emittente"
-    )
 
 
 INSTRUMENTS: Final[dict[str, Instrument]] = {
@@ -98,7 +92,7 @@ INSTRUMENTS: Final[dict[str, Instrument]] = {
         name="iShares Core MSCI World UCITS ETF USD (Acc)",
         isin="IE00B4L5Y983",
         asset_class=EQ_GLOBAL,
-        ter=0.0020,  # indicativo, da verificare sul KID dell'emittente
+        ter=0.0020,
         distribution="Accumulazione",
     ),
     EQ_EM: Instrument(
@@ -106,16 +100,15 @@ INSTRUMENTS: Final[dict[str, Instrument]] = {
         name="iShares Core MSCI EM IMI UCITS ETF USD (Acc)",
         isin="IE00BKM4GZ66",
         asset_class=EQ_EM,
-        ter=0.0018,  # indicativo, da verificare sul KID dell'emittente (non confermato)
+        ter=0.0018,
         distribution="Accumulazione",
-        ter_note="indicativo e non confermato da fonte pubblica: da verificare sul KID",
     ),
     BOND_GOV: Instrument(
         ticker="SEGA.MI",
         name="iShares Core € Govt Bond UCITS ETF EUR (Dist)",
         isin="IE00B4WXJJ64",
         asset_class=BOND_GOV,
-        ter=0.0007,  # indicativo, da verificare sul KID dell'emittente
+        ter=0.0007,
         distribution="Distribuzione",
     ),
     BOND_CORP: Instrument(
@@ -123,7 +116,7 @@ INSTRUMENTS: Final[dict[str, Instrument]] = {
         name="iShares Core € Corp Bond UCITS ETF EUR (Dist)",
         isin="IE00B3F81R35",
         asset_class=BOND_CORP,
-        ter=0.0009,  # indicativo, da verificare sul KID dell'emittente
+        ter=0.0009,
         distribution="Distribuzione",
     ),
     GOLD: Instrument(
@@ -131,7 +124,7 @@ INSTRUMENTS: Final[dict[str, Instrument]] = {
         name="Invesco Physical Gold ETC",
         isin="IE00B579F325",
         asset_class=GOLD,
-        ter=0.0012,  # indicativo, da verificare sul KID dell'emittente
+        ter=0.0012,
         distribution="Nessun provento (ETC)",
     ),
     CASH: Instrument(
@@ -139,10 +132,18 @@ INSTRUMENTS: Final[dict[str, Instrument]] = {
         name="Xtrackers II EUR Overnight Rate Swap UCITS ETF 1C",
         isin="LU0290358497",
         asset_class=CASH,
-        ter=0.0010,  # indicativo, da verificare sul KID dell'emittente
+        ter=0.0010,
         distribution="Accumulazione",
     ),
 }
+
+# Where ISIN and TER come from. Costs can change: the issuer's latest KID is binding.
+INSTRUMENTS_VERIFIED_ON: Final[str] = "17/12/2026"
+INSTRUMENT_DATA_NOTE: Final[str] = (
+    f"ISIN e TER verificati il {INSTRUMENTS_VERIFIED_ON} sulle pagine prodotto degli emittenti "
+    "(iShares/BlackRock, Invesco, DWS Xtrackers) e su fonti pubbliche concordanti. I costi "
+    "possono cambiare: fa fede il KID più recente dell'emittente."
+)
 
 TICKER_TO_CLASS: Final[dict[str, str]] = {i.ticker: k for k, i in INSTRUMENTS.items()}
 

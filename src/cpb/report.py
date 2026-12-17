@@ -457,7 +457,7 @@ def _profile_and_portfolio(pdf: _ReportPDF, inp: ReportInputs) -> None:
             row["Classe di attivo"],
             row["Ticker"],
             row["ISIN"],
-            fmt_pct(row["TER indicativo"], 2),
+            fmt_pct(row["TER"], 2),
             fmt_pct(row["Peso"], 1),
         ]
         for _, row in table.iterrows()
@@ -477,8 +477,7 @@ def _profile_and_portfolio(pdf: _ReportPDF, inp: ReportInputs) -> None:
         f"{fmt_pct(pf.weighted_ter(inp.weights), 2)} · Volatilità storica {fmt_pct(vol)}."
     )
     pdf.para(
-        "TER indicativi, da verificare sul KID dell'emittente. ISIN verificati su fonti "
-        "pubbliche il 29/11/2026.",
+        config.INSTRUMENT_DATA_NOTE,
         size=8,
         color=MUTED_RGB,
     )

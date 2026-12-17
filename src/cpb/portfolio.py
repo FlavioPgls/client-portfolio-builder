@@ -141,7 +141,7 @@ def instruments_table(weights: pd.Series) -> pd.DataFrame:
                 "Ticker": inst.ticker,
                 "ISIN": inst.isin or "da verificare",
                 "Proventi": inst.distribution,
-                "TER indicativo": inst.ter,
+                "TER": inst.ter,
                 "Peso": float(weights.get(key, 0.0)),
             }
         )

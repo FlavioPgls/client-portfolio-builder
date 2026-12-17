@@ -107,6 +107,10 @@ pytest --cov
 
 ## Aggiornare i dati di mercato
 
+**Ogni mese in automatico.** Il workflow GitHub Actions [`refresh-data.yml`](.github/workflows/refresh-data.yml) parte il 2 di ogni mese (quando il mese precedente è completo): scarica i dati, esegue lint e tutti i test sui dati nuovi, rigenera i due report di esempio e salva la nuova istantanea in `data/sample/` con un commit di `github-actions[bot]`. Se il download dei prezzi degli ETF non riesce (dopo un secondo tentativo) o un test fallisce, non salva nulla e il workflow risulta fallito; se non risponde solo la curva BCE o una fonte della storia estesa, aggiorna il resto e lo segnala con un avviso. Si può avviare anche a mano: *Actions → Aggiornamento dati → Run workflow*. L'app pubblicata ricarica i dati appena cambiano i file, senza bisogno di riavviarla.
+
+**A mano**, in locale:
+
 ```bash
 python scripts/refresh_data.py
 ```
@@ -160,7 +164,7 @@ python scripts/take_screenshots.py --only-builder   # solo "Costruisci il portaf
 ├── data/sample/                # istantanea reale dei prezzi (parquet) + metadati
 ├── docs/                       # sample_report.pdf · screenshots/ · linkedin_post.md
 ├── .streamlit/config.toml      # tema
-├── .github/workflows/ci.yml    # lint + test
+├── .github/workflows/          # ci.yml: lint + test · refresh-data.yml: aggiornamento mensile dei dati
 └── PLAN.md · DECISIONS.md · DEPLOY.md · LICENSE
 ```
 
@@ -209,7 +213,7 @@ Python 3.12 · Streamlit · pandas · NumPy · SciPy · Plotly · yfinance · re
 
 ## Roadmap
 
-Realizzati: imposte italiane semplificate e bollo, storia estesa dal 2000 con indici e proxy, ribilanciamento a bande di tolleranza, fase di decumulo nel Monte Carlo, costruttore di portafogli liberi con azioni, ETF, ETC e obbligazioni singole a prezzo stimato (dividendi e cedole tassati all'incasso), con Monte Carlo e report PDF dedicati.
+Realizzati: imposte italiane semplificate e bollo, storia estesa dal 2000 con indici e proxy, ribilanciamento a bande di tolleranza, fase di decumulo nel Monte Carlo, costruttore di portafogli liberi con azioni, ETF, ETC e obbligazioni singole a prezzo stimato (dividendi e cedole tassati all'incasso), con Monte Carlo e report PDF dedicati; aggiornamento mensile automatico dei dati con GitHub Actions.
 
 Possibili sviluppi:
 - analisi del portafoglio attuale del cliente da file CSV e confronto con il modello;

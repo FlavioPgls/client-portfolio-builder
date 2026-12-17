@@ -7,12 +7,18 @@ Usage::
 
 ``data/sample`` is the committed snapshot used by the deployed app (Streamlit Community
 Cloud has no persistent cache), so refresh it before publishing and commit the result.
+The GitHub Actions workflow ``.github/workflows/refresh-data.yml`` does this every month.
+
+Exit codes: 0 when the ETF prices were refreshed (the ECB curve and the extended-history
+sources may still have failed: the previous snapshot is kept and a warning is printed),
+1 when the ETF prices could not be downloaded (nothing is saved).
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +30,7 @@ import pandas as pd
 from cpb import bonds, config, history
 from cpb.data import (
     DataMetadata,
+    MarketData,
     build_market_data,
     download_dividends,
     download_prices,
@@ -124,19 +131,43 @@ def main() -> int:
     for note in meta.notes:
         print(f"  • {note}")
 
-    _refresh_extended_history(prices, meta, sample=not args.no_sample)
-    _refresh_yield_curve(sample=not args.no_sample)
+    stale = []
+    if not _refresh_extended_history(prices, meta, sample=not args.no_sample):
+        stale.append("storia estesa dal 2000 (fonti proxy)")
+    if not _refresh_yield_curve(sample=not args.no_sample):
+        stale.append("curva dei rendimenti BCE")
+    _github_report(market, stale)
     return 0
 
 
-def _refresh_yield_curve(sample: bool) -> None:
+def _github_report(market: MarketData, stale: list[str]) -> None:
+    """When running in GitHub Actions, add warnings and a short job summary."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    for item in stale:
+        print(f"::warning title=Dati non aggiornati::{item}: resta in uso l'istantanea precedente")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary:
+        return
+    lines = [
+        "### Aggiornamento dei dati di mercato",
+        "",
+        f"- Prezzi dei 6 ETF: finestra di analisi {market.start:%d/%m/%Y} – "
+        f"{market.end:%d/%m/%Y} ({len(market.monthly_returns)} mesi)",
+    ]
+    lines += [f"- **Non aggiornato:** {item} (resta l'istantanea precedente)" for item in stale]
+    with open(summary, "a", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def _refresh_yield_curve(sample: bool) -> bool:
     """Download the ECB yield curve and country yields used to value single bonds."""
     log.info("Download della curva dei rendimenti BCE (parametri di Svensson)...")
     try:
         curve = bonds.download_curve()
     except bonds.DownloadError as exc:
         log.error("Curva BCE NON aggiornata (%s): resta in uso l'istantanea salvata.", exc)
-        return
+        return False
     bonds.save_curve(curve, config.CACHE_DIR)
     if sample:
         bonds.save_curve(curve, config.SAMPLE_DIR)
@@ -145,9 +176,10 @@ def _refresh_yield_curve(sample: bool) -> None:
         f"{curve.end:%d/%m/%Y}; rendimenti a 10 anni di "
         f"{', '.join(curve.country_10y.columns)} fino a {curve.country_10y.index[-1]:%m/%Y}"
     )
+    return True
 
 
-def _refresh_extended_history(prices: pd.DataFrame, meta: DataMetadata, sample: bool) -> None:
+def _refresh_extended_history(prices: pd.DataFrame, meta: DataMetadata, sample: bool) -> bool:
     """Download index proxies (Yahoo, ECB, OECD/FRED) for the history from 2000."""
     log.info("Download delle fonti per la storia estesa (indici e proxy)...")
     sources, errors = history.download_proxy_sources()
@@ -155,7 +187,7 @@ def _refresh_extended_history(prices: pd.DataFrame, meta: DataMetadata, sample: 
         for key, err in errors.items():
             log.error("Proxy %s: %s", key, err)
         log.error("Storia estesa NON aggiornata: restano in uso le fonti salvate in precedenza.")
-        return
+        return False
     extended = history.build_extended_market_data(prices, meta, sources)
     history.save_proxies(sources, config.CACHE_DIR)
     if sample:
@@ -174,6 +206,7 @@ def _refresh_extended_history(prices: pd.DataFrame, meta: DataMetadata, sample: 
             f"correlazione {s.correlation:.2f}  tracking error {s.tracking_error:.1%}  "
             f"differenza annua {s.return_gap:+.1%}"
         )
+    return True
 
 
 if __name__ == "__main__":

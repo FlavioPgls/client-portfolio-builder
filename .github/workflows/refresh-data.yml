@@ -1,0 +1,79 @@
+name: Aggiornamento dati
+
+# Monthly refresh of the committed data snapshot (data/sample) used by the published app:
+# ETF prices (Yahoo Finance), extended-history sources (Yahoo, ECB, OECD/FRED) and the ECB
+# yield curve. The new data are committed only if lint and the whole test suite pass on
+# them. Pushes made with GITHUB_TOKEN do not trigger the CI workflow, so the checks run here.
+on:
+  schedule:
+    - cron: "23 5 2 * *" # the 2nd of every month, 05:23 UTC: the previous month is complete
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: # validate the pipeline whenever it changes
+      - .github/workflows/refresh-data.yml
+      - scripts/refresh_data.py
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install system libraries (lxml, needed by yfinance)
+        run: sudo apt-get update && sudo apt-get install -y libxml2-dev libxslt1-dev
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Download market data (one retry after 5 minutes)
+        run: |
+          python scripts/refresh_data.py && exit 0
+          echo "::warning::Primo tentativo non riuscito, nuovo tentativo tra 5 minuti"
+          sleep 300
+          python scripts/refresh_data.py
+
+      - name: Lint and tests on the new data
+        run: |
+          ruff check .
+          ruff format --check .
+          pytest -q
+
+      - name: Regenerate the sample reports
+        run: |
+          python scripts/make_sample_report.py
+          python scripts/make_custom_sample_report.py \
+            || echo "::warning::Report di esempio del portafoglio libero non rigenerato"
+
+      - name: Commit and push the new snapshot
+        run: |
+          git add data/sample docs/sample_report.pdf docs/sample_custom_report.pdf
+          if git diff --cached --quiet; then
+            echo "Nessun dato nuovo da salvare."
+            exit 0
+          fi
+          END=$(python -c "import json; print(json.load(open('data/sample/metadata.json'))['updated_at'][:10])")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(data): monthly market data refresh ($END)"
+          git pull --rebase origin main
+          git push origin HEAD:main

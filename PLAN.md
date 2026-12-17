@@ -75,4 +75,5 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Scheda "Portafoglio libero" nella pagina Metodologia; curva BCE nello script di aggiornamento
 - [x] Screenshot della pagina nel README; report di esempio del portafoglio libero in `docs/`
 - [x] ISIN e TER dei 6 ETF verificati sulle pagine degli emittenti (17/12/2026)
+- [x] Aggiornamento mensile automatico dei dati (GitHub Actions) e ricarica dei dati nell'app senza riavvio
 

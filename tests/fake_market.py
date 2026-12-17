@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from cpb import universe as u
+from cpb.bonds import CurveData
 
 USD_TICKERS = {"AAPL", "MSFT", "USX"}
 STOCKS = {"ENI.MI", "ISP.MI", "NEWCO.MI"} | USD_TICKERS
@@ -59,3 +60,15 @@ def fake_search(query: str, max_results: int = 12) -> list[u.SearchHit]:
         u.SearchHit("ENI.MI", "Fake Eni", "EQUITY", "MIL", "Milan"),
         u.SearchHit("SWDA.MI", "Fake World ETF", "ETF", "MIL", "Milan"),
     ]
+
+
+def fake_curve(rate_pct: float = 3.0, country_pct: float = 3.5) -> CurveData:
+    """Flat synthetic ECB curve (2010-2024) with flat 10-year yields for IT, DE, FR, ES."""
+    idx = pd.bdate_range("2010-01-04", "2024-12-31")
+    params = pd.DataFrame(
+        {"BETA0": rate_pct, "BETA1": 0.0, "BETA2": 0.0, "BETA3": 0.0, "TAU1": 1.0, "TAU2": 5.0},
+        index=idx,
+    )
+    months = pd.date_range("2010-01-01", "2024-12-01", freq="MS")
+    country = pd.DataFrame({c: country_pct for c in ("IT", "DE", "FR", "ES")}, index=months)
+    return CurveData(params=params, country_10y=country, updated_at="2024-12-31")

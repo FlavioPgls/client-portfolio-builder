@@ -27,7 +27,13 @@ from cpb import config, taxes
 
 logger = logging.getLogger(__name__)
 
-KINDS: dict[str, str] = {"stock": "Azione", "etf": "ETF", "etc": "ETC / ETN"}
+KINDS: dict[str, str] = {
+    "stock": "Azione",
+    "etf": "ETF",
+    "etc": "ETC / ETN",
+    "bond": "Obbligazione (prezzo stimato)",
+}
+BOND_KIND = "bond"
 CATEGORIES: tuple[str, ...] = config.BUCKETS  # Azionario, Obbligazionario, Alternativi, Monetario
 MAX_INSTRUMENTS = 20
 
@@ -73,7 +79,8 @@ class CustomInstrument:
     Attributes:
         ticker: Yahoo Finance symbol.
         name: Display name.
-        kind: ``stock``, ``etf`` or ``etc`` (drives the tax treatment).
+        kind: ``stock``, ``etf``, ``etc`` or ``bond`` (drives the tax treatment; bonds are
+            valued from the ECB curve in ``cpb.bonds``).
         category: Asset category (one of ``CATEGORIES``), used for the equity share.
         currency: Listing currency as reported by Yahoo (prices are converted to euro).
         exchange: Yahoo exchange code.
@@ -124,7 +131,7 @@ class CustomInstrument:
 
     @property
     def tax_rule(self) -> taxes.TaxRule:
-        """Treatment of realised gains: stocks and ETCs are *redditi diversi*, ETFs are not."""
+        """Treatment of realised gains: stocks, bonds and ETCs are *redditi diversi*, ETFs not."""
         return taxes.TaxRule(rate=self.gain_tax_rate, offsets_losses=self.kind != "etf")
 
     @property

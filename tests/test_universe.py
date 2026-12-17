@@ -76,7 +76,7 @@ def test_tax_rates_and_rules() -> None:
     "kwargs",
     [
         {"ticker": " "},
-        {"kind": "bond"},
+        {"kind": "future"},
         {"category": "Immobiliare"},
         {"govt_bond_share": 1.5},
         {"foreign_withholding": -0.1},

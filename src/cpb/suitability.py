@@ -8,7 +8,8 @@ Rules:
 
 1. **Equity share** above the profile maximum -> fail.
 2. **Historical volatility** above the profile range -> fail; below the range -> warning.
-3. **Single-stock concentration**: one stock above 10% -> warning, above 20% -> fail.
+3. **Single-issuer concentration**: one stock or corporate bond above 10% -> warning,
+   above 20% -> fail (government bonds excluded).
 4. **Diversification**: more than 30% in single stocks spread over fewer than 10 names
    -> warning.
 5. **Currency**: share of instruments traded in a currency other than the euro above an
@@ -175,8 +176,14 @@ def assess(
 
     # 3. single-stock concentration
     stocks = {t: v for t, v in w.items() if instruments[t].kind == "stock"}
-    if stocks:
-        top, top_w = max(stocks.items(), key=lambda kv: kv[1])
+    issuers = {
+        t: v
+        for t, v in w.items()
+        if instruments[t].kind == "stock"
+        or (instruments[t].kind == "bond" and instruments[t].govt_bond_share < 1.0)
+    }
+    if issuers:
+        top, top_w = max(issuers.items(), key=lambda kv: kv[1])
         if top_w > SINGLE_STOCK_FAIL + TOLERANCE:
             status = "fail"
         elif top_w > SINGLE_STOCK_WARN + TOLERANCE:
@@ -190,10 +197,12 @@ def assess(
         )
         checks.append(Check("Concentrazione su singoli titoli", status, detail))
 
+    if stocks:
         # 4. diversification of the direct-stock component
         stock_share = sum(stocks.values())
         few = len(stocks) < MIN_STOCKS and stock_share > STOCK_SHARE_FOR_DIVERSIFICATION
-        detail = f"{fmt_pct(stock_share)} del portafoglio in {len(stocks)} azioni singole" + (
+        names = "1 azione singola" if len(stocks) == 1 else f"{len(stocks)} azioni singole"
+        detail = f"{fmt_pct(stock_share)} del portafoglio in {names}" + (
             f": con meno di {MIN_STOCKS} titoli il rischio specifico delle singole "
             "società resta elevato."
             if few

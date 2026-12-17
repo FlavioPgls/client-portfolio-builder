@@ -241,3 +241,103 @@ def test_tax_rules_decide_which_gains_absorb_losses() -> None:
     # keys without a rule keep the asset-class defaults
     assert ledger.rule(config.BOND_GOV).rate == pytest.approx(taxes.GOVT_BOND_RATE)
     assert ledger.rule(config.GOLD).offsets_losses is True
+
+
+# ---------------------------------------------------------------------------
+# Single bonds, goal simulation gate, custom report
+# ---------------------------------------------------------------------------
+def _bond_portfolio():  # type: ignore[no-untyped-def]
+    from datetime import date
+
+    from cpb import bonds
+    from tests.fake_market import fake_curve
+
+    curve = fake_curve()
+    btp = bonds.BondSpec("IT", 0.04, date(2033, 3, 1), date(2013, 3, 1), 2)
+    corp = bonds.BondSpec("CORP", 0.05, date(2030, 6, 1), date(2014, 6, 1), 1, 150.0)
+    rows = [
+        b.instrument_to_row(WORLD, 0.40),
+        b.bond_to_row(btp, 0.35),
+        b.bond_to_row(corp, 0.25),
+    ]
+    return rows, curve, btp, corp
+
+
+def test_fetch_values_bonds_on_the_curve() -> None:
+    from datetime import date
+
+    from cpb import bonds
+    from tests.fake_market import fake_curve
+
+    rows, curve, btp, _corp = _bond_portfolio()
+    specs = b.rows_to_bonds(rows)
+    got = b.fetch_euro_prices(["SWDA.MI", *specs], fake_history, fake_fx, specs, curve)
+    assert got.euro is not None and not got.errors
+    assert got.euro.currencies[btp.ticker] == "EUR"
+    assert (got.euro.yields[btp.ticker] > 0).sum() > 10  # semi-annual coupons
+    # no curve, or a bond that matured inside the curve period -> readable errors
+    assert btp.ticker in b.fetch_euro_prices([btp.ticker], fake_history, fake_fx, specs).errors
+    old = bonds.BondSpec("DE", 0.01, date(2020, 1, 1), date(2010, 1, 1), 1)
+    err = b.fetch_euro_prices([old.ticker], fake_history, fake_fx, {old.ticker: old}, fake_curve())
+    assert "scade" in err.errors[old.ticker]
+
+
+def test_analyse_portfolio_with_bonds() -> None:
+    rows, curve, btp, corp = _bond_portfolio()
+    insts, weights = b.rows_to_portfolio(rows)
+    specs = b.rows_to_bonds(rows)
+    got = b.fetch_euro_prices(list(weights), fake_history, fake_fx, specs, curve)
+    assert got.euro is not None
+    params = {"compare_model": False, "apply_taxes": True}
+    res = b.analyse(insts, weights, got.euro, "Bilanciato", params, specs, curve)
+    assert res.bonds is not None and len(res.bonds) == 2
+    assert set(res.bonds["Codice"]) == {btp.ticker, corp.ticker}
+    assert any("teorici" in n for n in res.notes)
+    assert res.portfolio.total_income_taxes > 0  # coupons taxed when paid
+    assert abs(_identity_gap(res.portfolio)) < 1e-6
+    # gains: 26% on equity and corporate bond, 12.5% on the BTP
+    assert res.gain_tax_rate == pytest.approx(0.40 * 0.26 + 0.35 * 0.125 + 0.25 * 0.26)
+    # the corporate bond (25%) is a single issuer above 20%
+    check = next(c for c in res.suitability.checks if c.title.startswith("Concentrazione"))
+    assert check.status == "fail" and "2030" in check.detail
+    assert res.can_simulate_goals and res.goal_months >= b.MIN_GOAL_MONTHS
+
+
+def test_goal_simulation_needs_five_years(euro: u.EuroPrices) -> None:
+    from cpb import analysis
+
+    newco = u.CustomInstrument("NEWCO.MI", "Newco", "stock", "Azionario")
+    insts = {**INSTRUMENTS, "NEWCO.MI": newco}
+    short = b.analyse(insts, {"NEWCO.MI": 1.0}, euro, "Aggressivo", {"compare_model": False})
+    assert short.goal_months < b.MIN_GOAL_MONTHS and not short.can_simulate_goals
+    full = b.analyse(INSTRUMENTS, WEIGHTS, euro, "Bilanciato", {"compare_model": False})
+    assert full.can_simulate_goals
+    goal = analysis.run_goal_analysis(
+        full.md, full.weights, {"apply_taxes": True, "n_paths": 500}, tax_rate=0.2
+    )
+    assert goal.result.config.tax_rate == pytest.approx(0.2)
+    no_tax = analysis.goal_config({"apply_taxes": False}, full.weights, tax_rate=0.2)
+    assert no_tax.tax_rate == 0.0
+
+
+def test_custom_report_renders(euro: u.EuroPrices) -> None:
+    from cpb import analysis, custom_report
+
+    rows, curve, *_ = _bond_portfolio()
+    insts, weights = b.rows_to_portfolio(rows)
+    specs = b.rows_to_bonds(rows)
+    got = b.fetch_euro_prices(
+        [*weights, *u.model_weights_by_ticker("Bilanciato")], fake_history, fake_fx, specs, curve
+    )
+    assert got.euro is not None
+    params = {**b.BUILDER_DEFAULTS, "apply_taxes": True}
+    res = b.analyse(insts, weights, got.euro, "Bilanciato", params, specs, curve)
+    goal = analysis.run_goal_analysis(res.md, res.weights, {"n_paths": 500})
+    with_goal = custom_report.build_custom_report(
+        custom_report.default_inputs(res, "Bilanciato", params, goal, "Cliente Prova")
+    )
+    without = custom_report.build_custom_report(
+        custom_report.default_inputs(res, "Bilanciato", params)
+    )
+    assert with_goal.startswith(b"%PDF") and without.startswith(b"%PDF")
+    assert len(with_goal) > len(without)

@@ -1,0 +1,8 @@
+{
+  "updated_at": "2026-12-17T15:08:26+00:00",
+  "source": "BCE Data Portal",
+  "curve": "YC/B.U2.EUR.4F.G_N_C.SV_C_YM.{param}",
+  "country_10y": "IRS/M.{country}.L.L40.CI.0000.EUR.N.Z",
+  "start": "2004-09-06",
+  "end": "2026-12-16"
+}

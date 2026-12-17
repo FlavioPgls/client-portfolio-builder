@@ -1,10 +1,12 @@
 """Custom-portfolio analysis: from instruments chosen by the user to backtest and suitability.
 
 Pure functions (no Streamlit, no network): the page downloads prices through ``universe``
-and passes them here. The same backtest engine of the model portfolios is used, with
-per-instrument tax rules and, when taxes are on, dividends and distributions taxed when
-paid. Optionally the model portfolio of the client's profile is backtested on exactly the
-same dates, with the same rules, for a like-for-like comparison.
+and passes them here. Single bonds have no market prices: they are valued from the ECB
+yield curve (``cpb.bonds``) and then treated like any other instrument. The same backtest
+engine of the model portfolios is used, with per-instrument tax rules and, when taxes are
+on, dividends and coupons taxed when paid. Optionally the model portfolio of the client's
+profile is backtested on exactly the same dates, with the same rules, for a like-for-like
+comparison.
 """
 
 from __future__ import annotations
@@ -16,13 +18,14 @@ from typing import Any
 
 import pandas as pd
 
-from cpb import config, metrics, taxes
+from cpb import bonds, config, metrics, taxes
 from cpb.analysis import _metric_rows
 from cpb.backtest import BacktestConfig, BacktestResult, run_backtest
 from cpb.data import DataMetadata, MarketData, build_market_data
 from cpb.formatting import fmt_date
 from cpb.suitability import SuitabilityReport, assess, category_shares
 from cpb.universe import (
+    BOND_KIND,
     KINDS,
     MAX_INSTRUMENTS,
     CustomInstrument,
@@ -39,6 +42,9 @@ from cpb.universe import (
 
 CASH_TICKER = config.INSTRUMENTS[config.CASH].ticker
 WEIGHT_SUM_TOLERANCE = 0.001
+# The goal simulation resamples the portfolio's own monthly returns: with a short history
+# (a few good years) it would promise near-certain outcomes, so it needs at least 5 years.
+MIN_GOAL_MONTHS = 60
 
 BUILDER_DEFAULTS: dict[str, Any] = {
     "initial_capital": config.DEFAULT_INITIAL_CAPITAL,
@@ -90,6 +96,7 @@ COL_CURRENCY = "Valuta"
 COL_GOVT = "Titoli di Stato (%)"
 COL_WHT = "Ritenuta estera (%)"
 COL_WEIGHT = "Peso (%)"
+BOND_KEY = "_bond"  # hidden row field holding the ``BondSpec`` of a single bond
 ROW_COLUMNS: tuple[str, ...] = (
     COL_TICKER,
     COL_NAME,
@@ -117,6 +124,25 @@ def instrument_to_row(inst: CustomInstrument, weight: float = 0.0) -> dict[str, 
     }
 
 
+def bond_to_row(spec: bonds.BondSpec, weight: float = 0.0) -> dict[str, Any]:
+    """Table row of a single bond (the specification travels in a hidden field)."""
+    inst = CustomInstrument(
+        ticker=spec.ticker,
+        name=spec.display_name,
+        kind=BOND_KIND,
+        category="Obbligazionario",
+        currency="EUR",
+        exchange="Stima BCE",
+        govt_bond_share=1.0 if spec.is_government else 0.0,
+    )
+    return {**instrument_to_row(inst, weight), BOND_KEY: spec}
+
+
+def is_bond_row(row: Mapping[str, Any]) -> bool:
+    """True for rows added as single bonds."""
+    return isinstance(row.get(BOND_KEY), bonds.BondSpec)
+
+
 def _num(value: Any) -> float:
     try:
         out = float(value)
@@ -126,11 +152,20 @@ def _num(value: Any) -> float:
 
 
 def row_to_instrument(row: Mapping[str, Any]) -> CustomInstrument:
-    """Instrument described by a table row (raises ValueError on invalid values)."""
+    """Instrument described by a table row (raises ValueError on invalid values).
+
+    The type of a single bond is always ``bond``; other rows cannot become bonds (they
+    have no specification to value them), so they fall back to ETF.
+    """
+    kind = KIND_BY_LABEL.get(str(row.get(COL_KIND)), "etf")
+    if is_bond_row(row):
+        kind = BOND_KIND
+    elif kind == BOND_KIND:
+        kind = "etf"
     return CustomInstrument(
         ticker=str(row[COL_TICKER]),
         name=str(row.get(COL_NAME) or row[COL_TICKER]),
-        kind=KIND_BY_LABEL.get(str(row.get(COL_KIND)), "etf"),
+        kind=kind,
         category=str(row.get(COL_CATEGORY) or "Azionario"),
         currency=str(row.get(COL_CURRENCY) or "EUR"),
         govt_bond_share=_num(row.get(COL_GOVT)) / 100.0,
@@ -149,6 +184,11 @@ def rows_to_portfolio(
         instruments[inst.ticker] = inst
         weights[inst.ticker] = _num(row.get(COL_WEIGHT)) / 100.0
     return instruments, weights
+
+
+def rows_to_bonds(rows: Iterable[Mapping[str, Any]]) -> dict[str, bonds.BondSpec]:
+    """Specifications of the single bonds in the table, keyed by ticker."""
+    return {str(r[COL_TICKER]): r[BOND_KEY] for r in rows if is_bond_row(r)}
 
 
 def rows_total(rows: Iterable[Mapping[str, Any]]) -> float:
@@ -195,17 +235,26 @@ def fetch_euro_prices(
     tickers: Iterable[str],
     history_fn: Callable[[str], PriceHistory],
     fx_fn: Callable[[str], pd.Series],
+    bond_specs: Mapping[str, bonds.BondSpec] | None = None,
+    curve: bonds.CurveData | None = None,
 ) -> FetchResult:
     """Download histories and exchange rates and convert to euro.
 
     The download functions are injected (the page passes cached versions, tests pass fakes).
+    Tickers found in ``bond_specs`` are valued from ``curve`` instead of being downloaded.
     """
     histories: dict[str, PriceHistory] = {}
     errors: dict[str, str] = {}
+    specs = dict(bond_specs or {})
     for t in dict.fromkeys(tickers):
         try:
-            histories[t] = history_fn(t)
-        except DownloadError as exc:
+            if t in specs:
+                if curve is None:
+                    raise DownloadError("curva dei rendimenti BCE non disponibile")
+                histories[t] = bonds.to_price_history(bonds.value_bond(specs[t], curve))
+            else:
+                histories[t] = history_fn(t)
+        except (DownloadError, ValueError) as exc:
             errors[t] = str(exc)
     if errors:
         return FetchResult(None, histories, errors)
@@ -243,11 +292,27 @@ class BuilderResult:
     model_summary: metrics.PerformanceSummary | None = None
     model_irr: float | None = None
     model_name: str | None = None
+    bonds: pd.DataFrame | None = None
 
     @property
     def labels(self) -> dict[str, str]:
         """Display name of each instrument of the portfolio."""
         return {t: f"{i.name} ({t})" for t, i in self.instruments.items()}
+
+    @property
+    def goal_months(self) -> int:
+        """Monthly returns available to the goal simulation."""
+        return len(self.md.monthly_returns)
+
+    @property
+    def can_simulate_goals(self) -> bool:
+        """True if the history is long enough for the Monte Carlo (``MIN_GOAL_MONTHS``)."""
+        return self.goal_months >= MIN_GOAL_MONTHS
+
+    @property
+    def gain_tax_rate(self) -> float:
+        """Weighted average tax rate on gains (used by the Monte Carlo on liquidation)."""
+        return float(sum(w * self.instruments[t].gain_tax_rate for t, w in self.weights.items()))
 
     @property
     def categories(self) -> pd.Series:
@@ -289,6 +354,30 @@ class BuilderResult:
         return self.md.monthly_returns[cols].corr()
 
 
+def bond_table(specs: Mapping[str, bonds.BondSpec], curve: bonds.CurveData) -> pd.DataFrame | None:
+    """Estimated price, yield and duration of each single bond at the last curve date."""
+    rows = []
+    for ticker, spec in specs.items():
+        info = bonds.describe(bonds.value_bond(spec, curve))
+        rows.append(
+            {
+                "Obbligazione": spec.display_name,
+                "Codice": ticker,
+                "Emittente": bonds.ISSUERS[spec.issuer][0],
+                "Cedola": spec.coupon,
+                "Cedole": bonds.FREQUENCIES[spec.frequency],
+                "Emissione": spec.issue_date.strftime("%d/%m/%Y"),
+                "Scadenza": spec.maturity.strftime("%d/%m/%Y"),
+                "Spread aggiuntivo (pb)": spec.extra_spread_bps,
+                "Prezzo stimato (tel quel)": info["price"],
+                "Rendimento a scadenza": info["ytm"],
+                "Duration modificata": info["duration"],
+                "Data della stima": info["date"],
+            }
+        )
+    return pd.DataFrame(rows) if rows else None
+
+
 def _income_drag(
     yields: pd.DataFrame, instruments: Mapping[str, CustomInstrument], columns: list[str]
 ) -> pd.DataFrame:
@@ -325,6 +414,8 @@ def analyse(
     euro: EuroPrices,
     profile: str,
     params: Mapping[str, Any] | None = None,
+    bond_specs: Mapping[str, bonds.BondSpec] | None = None,
+    curve: bonds.CurveData | None = None,
 ) -> BuilderResult:
     """Backtest a custom portfolio, check it against the profile, compare with the model.
 
@@ -334,6 +425,8 @@ def analyse(
         euro: Prices in euro and dividend yields (from ``fetch_euro_prices``).
         profile: Client risk profile.
         params: Backtest parameters (see ``BUILDER_DEFAULTS``).
+        bond_specs: Specifications of the single bonds (for the bond summary table).
+        curve: ECB curve used to value the bonds.
     """
     p = {**BUILDER_DEFAULTS, **(params or {})}
     problems = validate_weights(weights)
@@ -350,8 +443,10 @@ def analyse(
     if missing:
         raise ValueError(f"Prezzi mancanti per: {', '.join(missing)}")
 
+    has_bonds = any(i.kind == BOND_KIND for i in insts.values())
     meta = DataMetadata(
-        source="Yahoo Finance (yfinance), prezzi rettificati convertiti in euro",
+        source="Yahoo Finance (yfinance), prezzi rettificati convertiti in euro"
+        + ("; obbligazioni: prezzi teorici dalla curva BCE" if has_bonds else ""),
         synthetic=False,
         updated_at=datetime.now(UTC).isoformat(timespec="seconds"),
         tickers={c: c for c in columns},
@@ -369,6 +464,12 @@ def analyse(
         f"Il periodo inizia il {fmt_date(md.start)}: lo strumento con la storia più breve è "
         f"{limiting} (primo prezzo il {fmt_date(first[limiting])})."
     )
+    if has_bonds:
+        notes.append(
+            "Le obbligazioni singole hanno prezzi teorici stimati dalla curva dei rendimenti "
+            "BCE più lo spread del paese (o lo spread indicato): non sono quotazioni di "
+            "mercato e la loro storia parte dalla data di emissione."
+        )
     if model_w and limiting in model_w and limiting not in w.index:
         notes.append(
             "Il confronto con il portafoglio modello accorcia il periodo: disattivalo per "
@@ -399,6 +500,9 @@ def analyse(
         limiting_ticker=limiting,
         notes=notes,
     )
+    specs = {t: s for t, s in (bond_specs or {}).items() if t in w.index}
+    if specs and curve is not None:
+        result.bonds = bond_table(specs, curve)
     if model_w:
         mw = pd.Series(model_w, dtype=float)
         m_insts = model_instruments()

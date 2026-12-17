@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pandas as pd
 
-from cpb import config, history
+from cpb import bonds, config, history
 from cpb.data import (
     DataMetadata,
     build_market_data,
@@ -125,7 +125,26 @@ def main() -> int:
         print(f"  • {note}")
 
     _refresh_extended_history(prices, meta, sample=not args.no_sample)
+    _refresh_yield_curve(sample=not args.no_sample)
     return 0
+
+
+def _refresh_yield_curve(sample: bool) -> None:
+    """Download the ECB yield curve and country yields used to value single bonds."""
+    log.info("Download della curva dei rendimenti BCE (parametri di Svensson)...")
+    try:
+        curve = bonds.download_curve()
+    except bonds.DownloadError as exc:
+        log.error("Curva BCE NON aggiornata (%s): resta in uso l'istantanea salvata.", exc)
+        return
+    bonds.save_curve(curve, config.CACHE_DIR)
+    if sample:
+        bonds.save_curve(curve, config.SAMPLE_DIR)
+    print(
+        f"\nCurva BCE: {len(curve.params)} giorni dal {curve.start:%d/%m/%Y} al "
+        f"{curve.end:%d/%m/%Y}; rendimenti a 10 anni di "
+        f"{', '.join(curve.country_10y.columns)} fino a {curve.country_10y.index[-1]:%m/%Y}"
+    )
 
 
 def _refresh_extended_history(prices: pd.DataFrame, meta: DataMetadata, sample: bool) -> None:

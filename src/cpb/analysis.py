@@ -223,16 +223,26 @@ class GoalAnalysis:
     history_months: int
 
 
-def goal_config(params: Mapping[str, Any], weights: pd.Series | None = None) -> mc.MonteCarloConfig:
+def goal_config(
+    params: Mapping[str, Any],
+    weights: pd.Series | None = None,
+    tax_rate: float | None = None,
+) -> mc.MonteCarloConfig:
     """Build a ``MonteCarloConfig`` from a parameter dictionary (defaults filled in).
 
     With ``apply_taxes`` the effective gain tax rate is the weighted average of the
-    instruments' rates (26% / 12.5%) and the stamp duty is 0.20% a year.
+    instruments' rates (26% / 12.5%) and the stamp duty is 0.20% a year. Portfolios whose
+    weights are not keyed by asset class (custom portfolios) pass ``tax_rate`` directly.
     """
     p = {**GOAL_DEFAULTS, **params}
     apply = bool(p["apply_taxes"])
-    rate = taxes.blended_rate(weights.to_dict()) if apply and weights is not None else 0.0
-    if apply and weights is None:
+    if not apply:
+        rate = 0.0
+    elif tax_rate is not None:
+        rate = float(tax_rate)
+    elif weights is not None:
+        rate = taxes.blended_rate(weights.to_dict())
+    else:
         rate = taxes.CAPITAL_GAINS_RATE
     return mc.MonteCarloConfig(
         initial_capital=float(p["initial_capital"]),
@@ -254,11 +264,18 @@ def goal_config(params: Mapping[str, Any], weights: pd.Series | None = None) -> 
 
 
 def run_goal_analysis(
-    md: MarketData, weights: pd.Series, params: Mapping[str, Any] | None = None
+    md: MarketData,
+    weights: pd.Series,
+    params: Mapping[str, Any] | None = None,
+    tax_rate: float | None = None,
 ) -> GoalAnalysis:
-    """Run the simulation, the sensitivity grid and the required-contribution search."""
+    """Run the simulation, the sensitivity grid and the required-contribution search.
+
+    ``weights`` must be keyed like the columns of ``md`` (asset classes or tickers);
+    ``tax_rate`` overrides the gain tax rate derived from asset-class weights.
+    """
     p = {**GOAL_DEFAULTS, **(params or {})}
-    cfg = goal_config(p, weights)
+    cfg = goal_config(p, weights, tax_rate)
     history = mc.portfolio_monthly_returns(md.monthly_returns, weights)
     contributions, horizons = mc.default_grid(cfg)
     extra = max(0, max(horizons) - cfg.horizon_years) * config.MONTHS_PER_YEAR

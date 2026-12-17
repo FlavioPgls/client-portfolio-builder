@@ -647,7 +647,7 @@ ui.chart(charts.contribution_chart(contrib, source=source, title="Contributo al 
 if len(result.weights) >= 2:
     ui.chart(
         charts.correlation_heatmap(
-            result.correlation().rename(index=labels, columns=labels),
+            result.correlation().rename(index=labels),
             source=source,
             title="Correlazioni tra gli strumenti (rendimenti mensili)",
         )

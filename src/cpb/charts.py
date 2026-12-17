@@ -307,14 +307,19 @@ def correlation_heatmap(
     source: str = config.DATA_SOURCE_NOTE,
     title: str = "Correlazioni tra classi di attivo (rendimenti mensili)",
 ) -> go.Figure:
-    """Correlation matrix with annotated cells (diverging scale, grey at zero)."""
-    labels = [config.ASSET_CLASS_SHORT.get(c, c) for c in corr.columns]
+    """Correlation matrix with annotated cells (diverging scale, grey at zero).
+
+    Rows and columns may carry different labels (e.g. full names on the rows and short
+    tickers on the columns, so that long names do not crowd the horizontal axis).
+    """
+    x_labels = [config.ASSET_CLASS_SHORT.get(c, c) for c in corr.columns]
+    labels = [config.ASSET_CLASS_SHORT.get(c, c) for c in corr.index]
     z = corr.to_numpy()
     text = [[f"{v:.2f}".replace(".", ",") for v in row] for row in z]
     fig = go.Figure(
         go.Heatmap(
             z=z,
-            x=labels,
+            x=x_labels,
             y=labels,
             zmin=-1,
             zmax=1,

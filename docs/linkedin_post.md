@@ -1,6 +1,6 @@
 # Testi per LinkedIn e CV
 
-Sostituisci `[link all'app]` e `[link GitHub]` con gli indirizzi reali dopo la pubblicazione.
+App: https://client-portfolio-builder.streamlit.app · Codice: https://github.com/FlavioPgls/client-portfolio-builder
 
 ## (a) Sezione "In evidenza" — descrizione (3-4 righe)
 
@@ -22,9 +22,9 @@ Limiti, dichiarati nell'app: prima degli ETF la storia usa indici e proxy, le im
 
 Codice e metodologia sono pubblici. Ogni commento da chi lavora nel wealth management è benvenuto.
 
-[link all'app] · [link GitHub]
+https://client-portfolio-builder.streamlit.app · https://github.com/FlavioPgls/client-portfolio-builder
 
 ## (c) Due righe per il CV (sezione Progetti)
 
 **Client Portfolio Builder** (Python, Streamlit, pandas) — app dimostrativa di consulenza: profilazione del cliente, 5 portafogli modello di ETF, backtest dal 2000 con costi e imposte italiane, simulazione Monte Carlo per obiettivi e fase di prelievo.
-Calcoli verificati con test automatici e integrazione continua, report PDF per il cliente, metodologia e limiti documentati — [link GitHub]
+Calcoli verificati con test automatici e integrazione continua, report PDF per il cliente, metodologia e limiti documentati — https://github.com/FlavioPgls/client-portfolio-builder

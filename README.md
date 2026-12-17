@@ -4,6 +4,8 @@ Applicazione web dimostrativa che riproduce, in forma semplificata e trasparente
 Usa prezzi reali di ETF UCITS quotati in euro su Borsa Italiana e dichiara in modo esplicito ipotesi e limiti di ogni calcolo.
 È un progetto di portfolio a scopo didattico: **non costituisce consulenza finanziaria**.
 
+**Prova l'app online: [client-portfolio-builder.streamlit.app](https://client-portfolio-builder.streamlit.app)**
+
 ![Home dell'app](docs/screenshots/01_home.png)
 
 | Profilazione | Backtest | Obiettivi e Monte Carlo |

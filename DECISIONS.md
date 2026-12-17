@@ -129,3 +129,15 @@ Formato: data · scelta · motivo · alternative scartate.
 - **Scelta:** sei regole trasparenti con esito "in linea / attenzione / non in linea": quota azionaria oltre il massimo del profilo (non in linea), volatilità storica fuori dall'intervallo (sopra: non in linea; sotto: attenzione), singola azione oltre 10% (attenzione) o 20% (non in linea), oltre 30% in meno di 10 azioni (attenzione), quota in valuta diversa dall'euro oltre una soglia per profilo (10% / 20% / 35% / 50% / 100%), meno di 5 anni di storia (attenzione).
 - **Motivo:** le soglie su concentrazione, cambio e storia sono **ipotesi della demo**, dichiarate nell'app; la verifica non è una valutazione di adeguatezza MiFID.
 
+### 2026-12-17 · Obbligazioni singole a prezzo teorico
+- **Scelta:** prezzi delle singole obbligazioni stimati ogni giorno scontando cedole e rimborso sulla curva BCE dei titoli di Stato dell'area euro (parametri di Svensson giornalieri dal 06/09/2004, serie `YC/B.U2.EUR.4F.G_N_C.SV_C_YM.*`), più lo spread del paese emittente (rendimento a 10 anni mensile BCE, serie `IRS/M.<paese>.L.L40.CI.0000.EUR.N.Z`, meno il tasso a 10 anni della curva, interpolato) o uno spread di credito costante scelto dall'utente per le societarie. Istantanea in `data/sample/ecb_curve*.parquet`, aggiornata da `scripts/refresh_data.py`.
+- **Motivo:** i prezzi giornalieri dei titoli del MOT non sono disponibili gratis (non su Yahoo). Una stima dichiarata è più utile di nessuna obbligazione e resta onesta se etichettata come tale ovunque (tabella, nome "(stima)", grafici, PDF).
+- **Verifiche:** il tasso a 10 anni ricalcolato dai parametri coincide con quello pubblicato dalla BCE (scarto medio 0,0002 punti); un BTP teorico 2,8% 12/2028 confrontato con l'ETF iShares iBonds Dec 2028 Italy (28IY.MI), maggio 2024 – dicembre 2026: correlazione mensile 0,98, tracking error 0,5%, rendimento annuo 3,6% contro 3,2%.
+- **Alternative scartate:** scraping dei prezzi da siti di borsa (fragile e di dubbia liceità); proxy con un ETF a scadenza (non esiste per ogni titolo); spread per scadenza (dati non disponibili gratis in modo affidabile).
+- **Fisco:** cedole tassate all'incasso (12,5% Stato, 26% societarie), plusvalenze redditi diversi (compensano lo zainetto); disaggio di emissione non modellato.
+
+### 2026-12-17 · Monte Carlo e report del portafoglio libero
+- **Scelta:** la simulazione degli obiettivi sul portafoglio libero ricampiona i suoi rendimenti mensili ed è disponibile solo con almeno 60 mesi di storia comune; sotto i 120 mesi l'app avvisa che il risultato è ottimistico. Imposte alla liquidazione con l'aliquota media ponderata degli strumenti.
+- **Motivo:** in una prova con 38 mesi favorevoli la simulazione dava il 100% di probabilità di raggiungere l'obiettivo: un numero fuorviante per un cliente.
+- **Report:** modulo `custom_report.py` con lo stesso stile del report dei modelli: composizione, verifica di coerenza, backtest (metriche principali) con confronto, obiettivi se simulati, rischi e metodologia, glossario esteso a prezzo teorico, duration e spread.
+

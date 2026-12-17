@@ -70,6 +70,7 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Verifica di coerenza con il profilo e confronto con il portafoglio modello sullo stesso periodo
 - [x] Pagina "Costruisci il portafoglio" (ricerca, ticker, partenza dal modello, tabella modificabile)
 - [x] Test unitari e AppTest con download simulati; verifica nel browser con dati reali
-- [ ] Fase 2: singole obbligazioni valutate dalla curva BCE
-- [ ] Portafoglio libero nel Monte Carlo e nel report PDF
+- [x] Fase 2: singole obbligazioni valutate dalla curva BCE (Svensson + spread paese), verificate contro un ETF sui BTP
+- [x] Portafoglio libero nel Monte Carlo (minimo 5 anni di storia) e nel report PDF dedicato
+- [x] Scheda "Portafoglio libero" nella pagina Metodologia; curva BCE nello script di aggiornamento
 

@@ -49,11 +49,52 @@ def _scroll_to_text(page: Page, text: str) -> None:
     page.wait_for_timeout(800)
 
 
+def _scroll_to_top(page: Page, text: str, margin: int = 90) -> None:
+    """Scroll so that the first element with ``text`` sits near the top of the viewport."""
+    page.get_by_text(text, exact=True).first.evaluate("e => e.scrollIntoView({block: 'start'})")
+    page.mouse.wheel(0, -margin)
+    page.wait_for_timeout(800)
+
+
+def _builder_shots(page: Page, base: str) -> None:
+    """Free portfolio: model ETFs plus a stock and a BTP, analysed with taxes."""
+    page.goto(f"{base}/Costruisci_Portafoglio?profilo=Bilanciato")
+    _wait(page)
+    page.get_by_role("tab", name="Parti dal portafoglio modello").click()
+    page.get_by_role("button", name="Carica il portafoglio modello").click()
+    _wait(page, 2000)
+    page.get_by_role("tab", name="Inserisci il ticker").click()
+    page.get_by_label("Ticker Yahoo Finance").fill("ENI.MI")
+    page.get_by_role("button", name="Aggiungi", exact=True).first.click()
+    _wait(page, 4000)
+    page.get_by_role("tab", name="Obbligazione singola").click()
+    page.get_by_role("button", name="Aggiungi l'obbligazione").click()
+    _wait(page, 3000)
+    page.get_by_role("button", name="Pesi uguali").click()
+    _wait(page, 2000)
+    _scroll_to_text(page, "1. Scegli gli strumenti")
+    _shot(page, "11_costruisci_portafoglio")
+
+    page.get_by_text("Imposte italiane semplificate").first.click()
+    page.get_by_role("button", name="Analizza il portafoglio").click()
+    _wait(page, 3000)
+    page.get_by_text("Risultati", exact=True).first.wait_for(timeout=180_000)
+    page.wait_for_timeout(3000)
+    _scroll_to_top(page, "Risultati")
+    _shot(page, "12_costruisci_risultati")
+
+    _scroll_to_top(page, "Strumenti e trattamento fiscale")
+    _shot(page, "13_costruisci_obbligazioni")
+
+
 def main() -> int:
     """Open the app, walk through the main pages and save PNG screenshots."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8501")
     parser.add_argument("--channel", default=None, help="es. 'chrome' per usare Chrome installato")
+    parser.add_argument(
+        "--only-builder", action="store_true", help="solo la pagina 'Costruisci il portafoglio'"
+    )
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     base = args.base_url.rstrip("/")
@@ -61,6 +102,10 @@ def main() -> int:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel=args.channel, headless=True)
         page = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
+        if args.only_builder:
+            _builder_shots(page, base)
+            browser.close()
+            return 0
 
         page.goto(base)
         _wait(page)
@@ -136,6 +181,7 @@ def main() -> int:
         page.wait_for_timeout(600)
         _shot(page, "10_decumulo")
 
+        _builder_shots(page, base)
         browser.close()
     return 0
 

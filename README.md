@@ -16,6 +16,10 @@ Usa prezzi reali di ETF UCITS quotati in euro su Borsa Italiana e dichiara in mo
 |---|---|---|
 | ![Storia estesa](docs/screenshots/09_storia_estesa_ribilanciamento.png) | ![Decumulo](docs/screenshots/10_decumulo.png) | ![Frontiera](docs/screenshots/07_frontiera_efficiente.png) |
 
+| Costruisci il portafoglio (ETF, azioni, obbligazioni) | Verifica di coerenza con il profilo | Obbligazioni singole: prezzo stimato dalla curva BCE |
+|---|---|---|
+| ![Costruisci il portafoglio](docs/screenshots/11_costruisci_portafoglio.png) | ![Coerenza con il profilo](docs/screenshots/12_costruisci_risultati.png) | ![Obbligazioni singole](docs/screenshots/13_costruisci_obbligazioni.png) |
+
 Un report di esempio generato con dati reali è in [`docs/sample_report.pdf`](docs/sample_report.pdf).
 
 ---
@@ -117,7 +121,8 @@ Per rigenerare gli screenshot (strumento facoltativo, non incluso nelle dipenden
 
 ```bash
 pip install playwright && python -m playwright install chromium
-python scripts/take_screenshots.py
+python scripts/take_screenshots.py                  # tutte le pagine
+python scripts/take_screenshots.py --only-builder   # solo "Costruisci il portafoglio"
 ```
 
 ## Struttura del repository

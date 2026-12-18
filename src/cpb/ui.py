@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
+import cpb
 from cpb import analysis, config, history, state
 from cpb.data import MarketData, load_market_data, snapshot_signature
 from cpb.formatting import fmt_date, fmt_years
@@ -58,14 +60,33 @@ def apply_style() -> None:
     st.markdown(_CSS, unsafe_allow_html=True)
 
 
+def reload_if_code_changed() -> None:
+    """Import the ``cpb`` package again if its files changed after it was imported.
+
+    Streamlit reads the page scripts from disk at every run but keeps imported modules in
+    memory. When a deploy updates the code without restarting the server (Streamlit
+    Community Cloud pulls new commits in place), new pages would call old modules. The
+    ``cpb`` modules are then dropped from ``sys.modules``, the caches emptied (they may hold
+    objects of the old classes) and the page run again, which imports the new code.
+    """
+    if cpb.code_signature() == cpb.LOADED_CODE:
+        return
+    for name in [n for n in sys.modules if n == "cpb" or n.startswith("cpb.")]:
+        del sys.modules[name]
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    st.rerun()
+
+
 def setup_page(title: str) -> None:
     """Common set-up, to call first in every page (and in ``app.py``).
 
     Streamlit's native multipage mode runs each file in ``pages/`` directly (also when a
-    visitor opens a deep link), so every page configures itself: page config, CSS,
-    sidebar navigation with Italian labels and icons, demo profile from the URL
-    (``?profilo=Bilanciato``) and the status box.
+    visitor opens a deep link), so every page configures itself: fresh code after a deploy,
+    page config, CSS, sidebar navigation with Italian labels and icons, demo profile from
+    the URL (``?profilo=Bilanciato``) and the status box.
     """
+    reload_if_code_changed()
     st.set_page_config(
         page_title=f"{title} · {config.APP_NAME}" if title != "Home" else config.APP_NAME,
         page_icon=":material/account_balance:",

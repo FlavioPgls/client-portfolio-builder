@@ -11,6 +11,7 @@ comparison.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -138,9 +139,28 @@ def bond_to_row(spec: bonds.BondSpec, weight: float = 0.0) -> dict[str, Any]:
     return {**instrument_to_row(inst, weight), BOND_KEY: spec}
 
 
+def bond_spec(value: object) -> bonds.BondSpec | None:
+    """The ``BondSpec`` stored in a table row, ``None`` if the row is not a single bond.
+
+    A specification created before a deploy belongs to the previous ``BondSpec`` class (the
+    app imports its modules again when the code changes, see ``ui.reload_if_code_changed``):
+    it is rebuilt with the current class from its fields.
+    """
+    if isinstance(value, bonds.BondSpec):
+        return value
+    if not (dataclasses.is_dataclass(value) and type(value).__name__ == "BondSpec"):
+        return None
+    names = {f.name for f in dataclasses.fields(bonds.BondSpec) if f.init}
+    fields = {f.name: getattr(value, f.name) for f in dataclasses.fields(value) if f.name in names}
+    try:
+        return bonds.BondSpec(**fields)
+    except (TypeError, ValueError):
+        return None
+
+
 def is_bond_row(row: Mapping[str, Any]) -> bool:
     """True for rows added as single bonds."""
-    return isinstance(row.get(BOND_KEY), bonds.BondSpec)
+    return bond_spec(row.get(BOND_KEY)) is not None
 
 
 def _num(value: Any) -> float:
@@ -188,7 +208,8 @@ def rows_to_portfolio(
 
 def rows_to_bonds(rows: Iterable[Mapping[str, Any]]) -> dict[str, bonds.BondSpec]:
     """Specifications of the single bonds in the table, keyed by ticker."""
-    return {str(r[COL_TICKER]): r[BOND_KEY] for r in rows if is_bond_row(r)}
+    specs = ((str(r[COL_TICKER]), bond_spec(r.get(BOND_KEY))) for r in rows)
+    return {ticker: spec for ticker, spec in specs if spec is not None}
 
 
 def rows_total(rows: Iterable[Mapping[str, Any]]) -> float:

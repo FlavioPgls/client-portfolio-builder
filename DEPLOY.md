@@ -64,5 +64,6 @@ Non servono segreti né chiavi API.
 | Errore durante l'installazione delle dipendenze | Versione di Python non compatibile | In *Advanced settings* seleziona Python 3.12 e riavvia l'app (*Reboot*) |
 | `refresh_data.py` fallisce con errori 429 o timeout | Limiti temporanei di Yahoo Finance | Riprova dopo qualche minuto; la cache esistente non viene sovrascritta in caso di errore |
 | Un ticker non restituisce più dati | Strumento delistato o cambiato su Yahoo | Sostituiscilo in `src/cpb/config.py` con un ETF equivalente in EUR su Borsa Italiana e registra la scelta in `DECISIONS.md` |
+| Subito dopo un push una pagina dà `KeyError` o `AttributeError` | Streamlit ha preso i file nuovi ma il server teneva in memoria i moduli vecchi di `src/cpb` | Dal 18/12/2026 l'app ricarica da sola il pacchetto `cpb` quando cambiano i suoi file (`ui.reload_if_code_changed`); se l'errore resta, *Manage app → Reboot app* |
 | L'app è lenta al primo accesso | Avvio "a freddo" dopo inattività | Normale su Community Cloud: le app inattive vengono sospese e riavviate al primo accesso |
 | Il report PDF non si genera | Memoria insufficiente o errore nei parametri | Controlla i log (*Manage app → Logs*); riduci l'orizzonte della simulazione e riprova |

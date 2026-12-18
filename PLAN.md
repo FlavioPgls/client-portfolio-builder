@@ -76,4 +76,4 @@ Piano di lavoro. Ogni fase si chiude con test verdi e un commit (Conventional Co
 - [x] Screenshot della pagina nel README; report di esempio del portafoglio libero in `docs/`
 - [x] ISIN e TER dei 6 ETF verificati sulle pagine degli emittenti (17/12/2026)
 - [x] Aggiornamento mensile automatico dei dati (GitHub Actions) e ricarica dei dati nell'app senza riavvio
-
+- [x] Obbligazioni più realistiche: spread del paese per scadenza e giornaliero (curva AAA BCE), prezzo secco e rateo ACT/ACT, prima cedola ridotta, cedole trimestrali, rendimento netto; verifica con due ETF sui BTP (`scripts/validate_bonds.py`)

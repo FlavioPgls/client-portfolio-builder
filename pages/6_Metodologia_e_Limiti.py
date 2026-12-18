@@ -320,8 +320,9 @@ vanno controllati. Il periodo è quello comune a tutti gli strumenti.
 gratuiti, quindi il prezzo è **stimato**.
 
 1. La BCE pubblica ogni giorno dal settembre 2004 i sei parametri del modello di Svensson
-   per la curva dei titoli di Stato dell'area euro: per ogni scadenza $m$ il tasso zero
-   coupon (composto in continuo) è
+   per due curve dei titoli di Stato dell'area euro, quella di **tutti i titoli** (media) e
+   quella dei soli titoli con **rating AAA** (vicina al Bund): per ogni scadenza $m$ il
+   tasso zero coupon (composto in continuo) è
 """
     )
     st.latex(
@@ -331,24 +332,45 @@ gratuiti, quindi il prezzo è **stimato**.
     st.latex(r"F_k(m)=\frac{1-e^{-m/\tau_k}}{m/\tau_k}")
     st.markdown(
         r"""
-2. **Spread del paese**: rendimento a 10 anni del paese (statistica mensile BCE) meno il
-   tasso a 10 anni della curva, collocato a metà mese e interpolato giorno per giorno;
-   viene aggiunto a tutte le scadenze. Per le **societarie** si usa la curva più uno spread
-   di credito costante scelto dall'utente (un'ipotesi, dichiarata).
+2. **Spread del paese, diverso per scadenza**: la distanza tra le due curve,
+   $g_t(m)=z^{media}_t(m)-z^{AAA}_t(m)$, misura ogni giorno il premio per il rischio
+   sovrano dell'area euro a ogni scadenza. Lo spread del paese sulla curva AAA si muove
+   con essa: $s_t(m)=s^{10}_t\cdot g_t(m)/\bar g^{10}_t$, dove $s^{10}_t$ è il
+   rendimento a 10 anni del paese (statistica mensile BCE) meno il tasso AAA a 10 anni e
+   $\bar g^{10}_t$ la media mensile della distanza a 10 anni, entrambi collocati a metà
+   mese e interpolati giorno per giorno. Così un BTP a 2 anni paga meno spread di uno a 30
+   e lo spread reagisce alle tensioni giornaliere, mentre la media mensile a 10 anni
+   coincide con il dato BCE. Salvaguardie: quando la distanza tra le curve è troppo piccola
+   per leggerne la forma (2004-2008) lo spread torna uguale su tutte le scadenze; i paesi
+   che rendono meno della curva AAA (Germania) hanno uno spread costante; il fattore di
+   forma è limitato a 3. Gli altri Stati dell'area euro usano la curva media; le
+   **societarie** la curva AAA più uno spread di credito costante scelto dall'utente
+   (un'ipotesi, dichiarata).
 3. **Prezzo tel quel** = somma dei flussi (cedole e rimborso a 100) scontati:
-   $P_t=\sum_i CF_i\,e^{-(z(m_i)+s_t)\,m_i}$. Le cedole incassate sono reinvestite nel
-   titolo; con le imposte attive sono tassate all'incasso (12,5% per i titoli di Stato,
-   26% per le societarie).
-4. **Verifica**: un BTP teorico con scadenza dicembre 2028 confrontato con l'ETF iShares
-   sui BTP in scadenza nel 2028 (maggio 2024 – dicembre 2026) ha correlazione dei
-   rendimenti mensili 0,98, tracking error 0,5% annuo e rendimento più alto di circa
-   0,3 punti all'anno (in linea con i costi dell'ETF). Ricalcolando il tasso a 10 anni dai
-   parametri si ottengono i valori pubblicati dalla BCE (scarto medio 0,0002 punti).
+   $P_t=\sum_i CF_i\,e^{-(z^{AAA}_t(m_i)+s_t(m_i))\,m_i}$. Il **prezzo secco**, quello
+   quotato in borsa, toglie il **rateo** maturato dall'ultima cedola (ACT/ACT, la
+   convenzione dei BTP); se il titolo nasce tra due date di stacco la prima cedola è
+   ridotta in proporzione. Le cedole incassate sono reinvestite nel titolo; con le imposte
+   attive sono tassate all'incasso (12,5% per i titoli di Stato, 26% per le societarie).
+   Il **rendimento netto** a scadenza applica la stessa aliquota alle cedole (la prossima
+   solo per la parte maturata dopo l'acquisto) e al guadagno tra prezzo secco e 100.
+4. **Verifica** (`scripts/validate_bonds.py`, maggio 2024 – novembre 2026, mesi interi):
+   confronto con due ETF che detengono BTP, iShares iBonds Dec 2028 Italy (28IY) e Amundi
+   Italy BTP 10Y (BTP10), al lordo dei loro costi. Un BTP teorico 2,8% 12/2028 rende il
+   3,28% l'anno contro il 3,30% dell'ETF (3,46% con lo spread uguale su tutte le
+   scadenze); sui 10 anni lo scarto scende da circa −0,4 a −0,3 punti l'anno (l'ETF ha
+   durata costante, il titolo del modello si accorcia). Correlazione dei rendimenti mensili
+   0,98, settimanali da 0,82 a 0,84 sul 2028 e da 0,94-0,95 a 0,95-0,96 sui 10 anni; il
+   tracking error mensile sul 2028 sale invece da 0,5% a 0,6% annuo.
+   Ricalcolando il tasso a 10 anni dai parametri si ottengono i valori pubblicati dalla BCE
+   (scarto medio 0,0002 punti).
 
-**Limiti delle stime**: spread uguale su tutte le scadenze; nessun effetto di liquidità o
-di emissione benchmark; rischio di credito della societaria fermo allo spread scelto; solo
-cedole fisse e regolari con rimborso a scadenza (esclusi indicizzati, callable, zero
-coupon con disaggio); la storia parte dalla data di emissione e non prima del 2004.
+**Limiti delle stime**: lo spread di ogni paese segue la forma media del rischio sovrano
+dell'area euro, non la curva propria dell'emittente; nessun effetto di liquidità o di
+emissione benchmark; rischio di credito della societaria fermo allo spread scelto; solo
+cedole fisse con rimborso a scadenza (esclusi indicizzati, callable, step-up, zero coupon
+con disaggio); imposte semplificate (niente disaggio di emissione); la storia parte dalla
+data di emissione e non prima del 2004.
 
 **Verifica di coerenza con il profilo**: quota azionaria oltre il massimo del profilo,
 volatilità fuori dall'intervallo, singola azione o obbligazione societaria oltre il 10%

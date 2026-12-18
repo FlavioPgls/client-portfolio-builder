@@ -1,22 +1,39 @@
-"""Single bonds valued from the ECB yield curve (theoretical prices, not market quotes).
+"""Single bonds valued from the ECB yield curves (theoretical prices, not market quotes).
 
 Free daily prices of individual bonds (BTP, Bund, corporate bonds) are not available from
-Yahoo Finance. This module *estimates* them:
+Yahoo Finance. This module *estimates* them from two zero-coupon curves the ECB publishes
+every business day since September 2004 (Svensson model, six parameters each): the curve of
+all euro-area central-government bonds (the *average* curve) and the curve of the AAA-rated
+ones (close to the Bund curve).
 
-1. the euro-area government yield curve published daily by the ECB since September 2004
-   (Svensson model, six parameters, all central-government bonds of the euro area) gives
-   a zero-coupon rate for every maturity;
-2. a country spread is added: the monthly 10-year yield of the issuer's country (ECB
-   long-term interest-rate statistics) minus the 10-year rate of the euro-area curve,
-   interpolated day by day and applied to every maturity (flat spread);
-3. corporate bonds use the euro-area curve plus a constant credit spread chosen by the
-   user (an assumption, shown as such);
-4. each remaining cash flow is discounted at its maturity: the result is the theoretical
-   dirty price; the total-return index reinvests coupons in the bond.
+Issuer curves:
 
-The price is a model estimate: it ignores liquidity, the issuer's own curve shape, the
-cheapest-to-deliver and benchmark effects and any change in the issuer's credit quality
-not reflected in the country spread. It is always labelled as an estimate in the app.
+1. **Governments with a country spread** (Italy, Spain, France, Germany): the country's
+   spread over the AAA curve follows the gap between the two ECB curves, which measures the
+   euro-area sovereign risk premium at each maturity on each day::
+
+       z_country(t, m) = z_AAA(t, m) + s(t) * gap(t, m) / gap10(t)
+
+   ``s`` is the country's 10-year spread over the AAA curve (ECB monthly long-term yield
+   statistics, interpolated by day) and ``gap10`` the monthly average of the gap at 10
+   years. The spread therefore differs by maturity and moves daily, while its monthly
+   average at 10 years matches the published country yield. Guards: when the gap is too
+   small to measure its shape (2004-2008) the spread tends to be the same at all
+   maturities; issuers that yield less than the AAA curve (Germany) keep a constant spread;
+   the shape factor is capped.
+2. **Other euro-area governments**: the average curve.
+3. **Corporate bonds**: the AAA curve plus a constant credit spread chosen by the user (an
+   assumption, shown as such).
+
+Each remaining cash flow is discounted at its own maturity: the result is the theoretical
+dirty (*tel quel*) price. The clean (*secco*) price subtracts the interest accrued since the
+last coupon (ACT/ACT ICMA, the BTP convention; a short first coupon is paid pro rata). The
+total-return index reinvests coupons in the bond.
+
+The price is a model estimate: it ignores liquidity, benchmark and cheapest-to-deliver
+effects and any change in an issuer's credit quality not reflected in its spread. It is
+always labelled as an estimate in the app. Snapshots saved without the AAA curve fall back to
+the earlier model (country 10-year spread over the average curve, equal at all maturities).
 """
 
 from __future__ import annotations
@@ -33,7 +50,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from cpb import config
+from cpb import config, taxes
 from cpb.universe import DownloadError, PriceHistory
 
 logger = logging.getLogger(__name__)
@@ -42,13 +59,16 @@ logger = logging.getLogger(__name__)
 # Data sources (ECB Data Portal)
 # ---------------------------------------------------------------------------
 SVENSSON_PARAMS: tuple[str, ...] = ("BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2")
-CURVE_KEY = "YC/B.U2.EUR.4F.G_N_C.SV_C_YM.{param}"
+CURVE_KEY = "YC/B.U2.EUR.4F.{curve}.SV_C_YM.{param}"
+AVERAGE_CURVE = "G_N_C"  # all euro-area central-government bonds
+AAA_CURVE = "G_N_A"  # AAA-rated euro-area central-government bonds
 COUNTRY_KEY = "IRS/M.{country}.L.L40.CI.0000.EUR.N.Z"
 ECB_URL = (
     "https://data-api.ecb.europa.eu/service/data/{key}"
     "?format=csvdata&detail=dataonly&startPeriod=2004-01-01"
 )
 CURVE_FILE = "ecb_curve.parquet"
+AAA_FILE = "ecb_curve_aaa.parquet"
 COUNTRY_FILE = "ecb_country_10y.parquet"
 META_FILE = "ecb_curve_metadata.json"
 
@@ -61,20 +81,35 @@ ISSUERS: dict[str, tuple[str, str | None, bool]] = {
     "EA": ("Altro Stato dell'area euro (curva media)", None, True),
     "CORP": ("Obbligazione societaria in euro", None, False),
 }
-FREQUENCIES: dict[int, str] = {1: "Annuale", 2: "Semestrale"}
+FREQUENCIES: dict[int, str] = {1: "Annuale", 2: "Semestrale", 4: "Trimestrale"}
 DAYS_PER_YEAR = 365.25
 MAX_YEARS_TO_MATURITY = 50.0
 CURVE_RELIABLE_YEARS = 30.0
 NOMINAL = 100.0
+GAP_MIN = 0.15  # pp: below this the average-minus-AAA gap is too small to read its shape
+SHAPE_MAX = 3.0  # cap on the maturity shape factor of the country spread
 
 
 @dataclass(frozen=True)
 class CurveData:
-    """Daily Svensson parameters and monthly country 10-year yields (both in percent)."""
+    """Daily Svensson parameters and monthly country 10-year yields (all in percent).
+
+    Attributes:
+        params: Parameters of the average curve (all euro-area government bonds).
+        country_10y: Monthly 10-year yields by country (annual compounding).
+        updated_at: Download time (ISO format).
+        aaa_params: Parameters of the AAA curve; ``None`` in snapshots saved before it was
+            used (bonds are then valued with the earlier flat-spread model).
+    """
 
     params: pd.DataFrame
     country_10y: pd.DataFrame
     updated_at: str = ""
+    aaa_params: pd.DataFrame | None = None
+
+    @property
+    def has_aaa(self) -> bool:
+        return self.aaa_params is not None and not self.aaa_params.empty
 
     @property
     def start(self) -> pd.Timestamp:
@@ -105,22 +140,29 @@ def _read_ecb(key: str, timeout: int) -> pd.Series:
     raise DownloadError(f"BCE {key}: download non riuscito ({type(last).__name__})")
 
 
-def download_curve(timeout: int = 120) -> CurveData:
-    """Download Svensson parameters and country yields from the ECB (network, slow)."""
+def _download_params(curve_code: str, timeout: int) -> pd.DataFrame:
     params = {}
     for p in SVENSSON_PARAMS:
-        s = _read_ecb(CURVE_KEY.format(param=p), timeout)
+        s = _read_ecb(CURVE_KEY.format(curve=curve_code, param=p), timeout)
         s.index = pd.to_datetime(s.index)
         params[p] = s
+    return pd.DataFrame(params).sort_index().dropna()
+
+
+def download_curve(timeout: int = 120) -> CurveData:
+    """Download both ECB curves and the country yields (network, slow)."""
+    params = _download_params(AVERAGE_CURVE, timeout)
+    aaa = _download_params(AAA_CURVE, timeout)
     countries = {}
     for code in sorted({c for _, c, _ in ISSUERS.values() if c}):
         s = _read_ecb(COUNTRY_KEY.format(country=code), timeout)
         s.index = pd.PeriodIndex(s.index, freq="M").to_timestamp(how="start")
         countries[code] = s
     return CurveData(
-        params=pd.DataFrame(params).sort_index().dropna(),
+        params=params,
         country_10y=pd.DataFrame(countries).sort_index(),
         updated_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        aaa_params=aaa,
     )
 
 
@@ -129,10 +171,13 @@ def save_curve(curve: CurveData, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     curve.params.to_parquet(directory / CURVE_FILE)
     curve.country_10y.to_parquet(directory / COUNTRY_FILE)
+    if curve.aaa_params is not None:
+        curve.aaa_params.to_parquet(directory / AAA_FILE)
     meta = {
         "updated_at": curve.updated_at,
         "source": "BCE Data Portal",
-        "curve": CURVE_KEY,
+        "curve": CURVE_KEY.format(curve=AVERAGE_CURVE, param="{param}"),
+        "curve_aaa": CURVE_KEY.format(curve=AAA_CURVE, param="{param}"),
         "country_10y": COUNTRY_KEY,
         "start": str(curve.start.date()),
         "end": str(curve.end.date()),
@@ -156,7 +201,20 @@ def load_curve(directory: Path | None = None) -> CurveData | None:
         return None
     params.index = pd.DatetimeIndex(params.index)
     country.index = pd.DatetimeIndex(country.index)
-    return CurveData(params=params, country_10y=country, updated_at=str(meta.get("updated_at")))
+    aaa: pd.DataFrame | None = None
+    if (directory / AAA_FILE).exists():
+        try:
+            aaa = pd.read_parquet(directory / AAA_FILE)
+            aaa.index = pd.DatetimeIndex(aaa.index)
+        except (OSError, ValueError) as exc:
+            logger.warning("ECB AAA curve not available, flat spreads used: %s", exc)
+            aaa = None
+    return CurveData(
+        params=params,
+        country_10y=country,
+        updated_at=str(meta.get("updated_at")),
+        aaa_params=aaa,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -180,39 +238,113 @@ def svensson_spot(params: np.ndarray, maturities: np.ndarray) -> np.ndarray:
     return b0 + b1 * f1 + b2 * f2 + b3 * f3
 
 
+K = list(SVENSSON_PARAMS)
+
+
 def curve_10y(curve: CurveData) -> pd.Series:
-    """Daily 10-year spot rate of the euro-area curve (percent)."""
+    """Daily 10-year spot rate of the average euro-area curve (percent)."""
+    return pd.Series(svensson_spot(curve.params[K].to_numpy(), 10.0), index=curve.params.index)
+
+
+def aaa_params(curve: CurveData) -> pd.DataFrame:
+    """AAA curve parameters on the dates of the average curve (last value carried forward)."""
+    if curve.aaa_params is None:
+        raise ValueError("Curva AAA non disponibile")
+    return curve.aaa_params[K].reindex(curve.params.index).ffill().bfill()
+
+
+def _monthly_mean(series: pd.Series) -> pd.Series:
+    return series.groupby(series.index.to_period("M")).mean()
+
+
+def _mid_month_daily(monthly: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
+    """Monthly values placed mid-month and interpolated linearly day by day.
+
+    No jumps at month ends; before the first and after the last month the nearest value is
+    used. All ``NaN`` if there are no values.
+    """
+    monthly = monthly.dropna()
+    if monthly.empty:
+        return pd.Series(np.nan, index=index)
+    mid = pd.PeriodIndex(monthly.index, freq="M").to_timestamp(how="start") + pd.Timedelta(days=14)
+    s = pd.Series(monthly.to_numpy(), index=mid)
+    full = s.reindex(s.index.union(index)).interpolate(method="time").ffill().bfill()
+    return full.reindex(index)
+
+
+def _country_yield(curve: CurveData, country: str) -> pd.Series:
+    """Monthly 10-year yield of ``country``, continuous compounding (percent, PeriodIndex)."""
+    if country not in curve.country_10y:
+        raise ValueError(f"Rendimenti a 10 anni non disponibili per {country}")
+    y = curve.country_10y[country].dropna()
     return pd.Series(
-        svensson_spot(curve.params[list(SVENSSON_PARAMS)].to_numpy(), 10.0),
-        index=curve.params.index,
+        100.0 * np.log1p(y.to_numpy() / 100.0), index=pd.PeriodIndex(y.index, freq="M")
     )
 
 
 def country_spread(curve: CurveData, country: str | None, index: pd.DatetimeIndex) -> pd.Series:
-    """Daily spread (percentage points, continuous compounding) of a country over the curve.
+    """Daily 10-year spread (percentage points, continuous) of a country over the average curve.
 
-    The ECB country yield is a monthly average with annual compounding: it is converted to
-    continuous compounding, compared with the monthly average of the curve's 10-year rate,
-    placed in the middle of the month and interpolated linearly between months (no jumps
-    at month ends). Before the first and after the last month the nearest value is used.
+    Used by the earlier flat-spread model (snapshots without the AAA curve). The ECB country
+    yield is a monthly average with annual compounding: it is converted to continuous
+    compounding, compared with the monthly average of the curve's 10-year rate and
+    interpolated day by day.
     """
     if country is None:
         return pd.Series(0.0, index=index)
-    if country not in curve.country_10y:
-        raise ValueError(f"Rendimenti a 10 anni non disponibili per {country}")
-    y = curve.country_10y[country].dropna()
-    y_cont = 100.0 * np.log1p(y / 100.0)
-    z10 = curve_10y(curve)
-    z10_m = z10.groupby(z10.index.to_period("M")).mean()
-    months = pd.PeriodIndex(y_cont.index, freq="M")
-    spread = pd.Series(y_cont.to_numpy() - z10_m.reindex(months).to_numpy(), index=months)
-    spread = spread.dropna()
-    if spread.empty:
-        return pd.Series(0.0, index=index)
-    mid = spread.index.to_timestamp(how="start") + pd.Timedelta(days=14)
-    s = pd.Series(spread.to_numpy(), index=mid)
-    full = s.reindex(s.index.union(index)).interpolate(method="time").ffill().bfill()
-    return full.reindex(index)
+    y = _country_yield(curve, country)
+    z10_m = _monthly_mean(curve_10y(curve))
+    spread = pd.Series(y.to_numpy() - z10_m.reindex(y.index).to_numpy(), index=y.index)
+    return _mid_month_daily(spread, index).fillna(0.0)
+
+
+def aaa_spread_inputs(
+    curve: CurveData, country: str, index: pd.DatetimeIndex
+) -> tuple[pd.Series, pd.Series]:
+    """Inputs of the country spread model, day by day (percentage points).
+
+    Returns:
+        The country's 10-year spread over the AAA curve and the monthly average gap between
+        the average and the AAA curves at 10 years, both interpolated mid-month.
+    """
+    y = _country_yield(curve, country)
+    a10 = pd.Series(svensson_spot(aaa_params(curve).to_numpy(), 10.0), index=curve.params.index)
+    gap10 = curve_10y(curve) - a10
+    spread = pd.Series(y.to_numpy() - _monthly_mean(a10).reindex(y.index).to_numpy(), index=y.index)
+    return _mid_month_daily(spread, index), _mid_month_daily(_monthly_mean(gap10), index)
+
+
+def issuer_zero_rates(
+    spec: BondSpec, curve: CurveData, index: pd.DatetimeIndex, maturities: np.ndarray
+) -> np.ndarray:
+    """Zero rates (percent, continuous compounding) of the issuer of ``spec``.
+
+    Args:
+        spec: The bond (issuer and extra spread).
+        curve: ECB curves.
+        index: Pricing days (dates of ``curve.params``).
+        maturities: Years to maturity, shape ``(len(index), n)``.
+
+    Returns:
+        Array ``(len(index), n)``: see the module docstring for the model.
+    """
+    t = np.asarray(maturities, dtype=float)
+    z_avg = svensson_spot(curve.params.loc[index, K].to_numpy()[:, None, :], t)
+    extra = spec.extra_spread_bps / 100.0
+    if not curve.has_aaa:  # earlier model: flat 10-year spread over the average curve
+        flat = country_spread(curve, spec.country, index).to_numpy()[:, None]
+        return z_avg + flat + extra
+    z_aaa = svensson_spot(aaa_params(curve).loc[index].to_numpy()[:, None, :], t)
+    if not spec.is_government:
+        return z_aaa + extra
+    if spec.country is None:
+        return z_avg + extra
+    s10, gap10 = (
+        x.fillna(0.0).to_numpy()[:, None] for x in aaa_spread_inputs(curve, spec.country, index)
+    )
+    shape = np.clip((z_avg - z_aaa) / np.maximum(gap10, 1e-6), 0.0, SHAPE_MAX)
+    weight = np.clip(gap10 / GAP_MIN, 0.0, 1.0) * (s10 > 0)
+    return z_aaa + s10 * (1.0 + weight * (shape - 1.0)) + extra
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +355,12 @@ def _add_months(d: date, months: int) -> date:
     return ts.date()
 
 
+def _days(later: np.ndarray, earlier: np.ndarray) -> np.ndarray:
+    return (
+        np.asarray(later, dtype="datetime64[D]") - np.asarray(earlier, dtype="datetime64[D]")
+    ).astype(float)
+
+
 @dataclass(frozen=True)
 class BondSpec:
     """A fixed-rate bullet bond described by the user.
@@ -231,10 +369,11 @@ class BondSpec:
         issuer: Key of ``ISSUERS``.
         coupon: Annual coupon as a decimal (0.035 for 3.5%).
         maturity: Redemption date (at 100).
-        issue_date: First day the bond exists (prices start from here).
-        frequency: Coupons per year (1 or 2).
-        extra_spread_bps: Spread added to the curve, in basis points (credit spread of a
-            corporate bond, or an adjustment for a government bond).
+        issue_date: Start of interest accrual (prices start from here). If it falls between
+            two coupon dates, the first coupon is short and paid pro rata.
+        frequency: Coupons per year (1, 2 or 4).
+        extra_spread_bps: Spread added to the issuer curve, in basis points (credit spread
+            of a corporate bond over the AAA curve, or an adjustment for a government bond).
         isin: Optional ISIN typed by the user (not verified by the app).
         name: Optional display name.
     """
@@ -254,7 +393,9 @@ class BondSpec:
         if not 0.0 <= self.coupon <= 0.20:
             raise ValueError("La cedola deve essere tra 0% e 20%")
         if self.frequency not in FREQUENCIES:
-            raise ValueError("La frequenza delle cedole deve essere annuale o semestrale")
+            raise ValueError(
+                "La frequenza delle cedole deve essere annuale, semestrale o trimestrale"
+            )
         if self.maturity <= self.issue_date:
             raise ValueError("La scadenza deve essere successiva alla data di emissione")
         years = (self.maturity - self.issue_date).days / DAYS_PER_YEAR
@@ -272,6 +413,11 @@ class BondSpec:
         return ISSUERS[self.issuer][1]
 
     @property
+    def tax_rate(self) -> float:
+        """Italian rate on coupons and gains: 12.5% for euro-area governments, else 26%."""
+        return taxes.GOVT_BOND_RATE if self.is_government else taxes.CAPITAL_GAINS_RATE
+
+    @property
     def ticker(self) -> str:
         """Identifier used as column name: the ISIN if given, else a readable code."""
         if self.isin.strip():
@@ -287,37 +433,75 @@ class BondSpec:
         coupon = f"{100 * self.coupon:.2f}".replace(".", ",")
         return f"{label} {coupon}% {self.maturity:%m/%Y} (stima)"
 
-    def coupon_dates(self) -> list[date]:
-        """Regular coupon dates after the issue date, counted back from maturity."""
+    @property
+    def regular_coupon(self) -> float:
+        """Coupon paid on each regular date, per 100 of nominal."""
+        return NOMINAL * self.coupon / self.frequency
+
+    def regular_dates(self) -> list[date]:
+        """Regular coupon dates counted back from maturity.
+
+        The first date is the last one on or before the issue date (start of the first
+        coupon period), the last one is the maturity.
+        """
         step = 12 // self.frequency
         dates: list[date] = []
         k = 0
         while True:
             d = _add_months(self.maturity, -step * k)
+            dates.append(d)
             if d <= self.issue_date:
                 break
-            dates.append(d)
             k += 1
         return sorted(dates)
 
+    def coupon_dates(self) -> list[date]:
+        """Coupon payment dates after the issue date."""
+        return self.regular_dates()[1:]
+
     def cash_flows(self) -> pd.Series:
-        """Cash flows per 100 of nominal: coupons, plus 100 at maturity."""
-        cpn = NOMINAL * self.coupon / self.frequency
-        dates = self.coupon_dates()
-        flows = pd.Series(cpn, index=pd.DatetimeIndex(dates), dtype=float)
+        """Cash flows per 100 of nominal: coupons, plus 100 at maturity.
+
+        A short first period (issue date between two coupon dates) pays the coupon pro rata
+        of the days elapsed (ACT/ACT ICMA).
+        """
+        regular = self.regular_dates()
+        amounts = np.full(len(regular) - 1, self.regular_coupon)
+        first_start, first_end = regular[0], regular[1]
+        if first_start < self.issue_date:
+            amounts[0] *= (first_end - self.issue_date).days / (first_end - first_start).days
+        flows = pd.Series(amounts, index=pd.DatetimeIndex(regular[1:]), dtype=float)
         flows.iloc[-1] += NOMINAL
         return flows
+
+    def accrued_interest(self, on: pd.DatetimeIndex) -> np.ndarray:
+        """Interest accrued since the last coupon (ACT/ACT ICMA), per 100 of nominal.
+
+        Zero on coupon dates and outside the life of the bond. In the first period interest
+        accrues from the issue date.
+        """
+        on = pd.DatetimeIndex(on)
+        regular = pd.DatetimeIndex(self.regular_dates())
+        nxt = regular.searchsorted(on, side="right")
+        alive = (nxt > 0) & (nxt < len(regular)) & (on >= pd.Timestamp(self.issue_date))
+        nxt = np.clip(nxt, 1, len(regular) - 1)
+        end = regular[nxt].to_numpy()
+        prev = regular[nxt - 1].to_numpy()
+        start = np.maximum(prev, np.datetime64(self.issue_date, "ns"))
+        accrued = self.regular_coupon * _days(on.to_numpy(), start) / _days(end, prev)
+        return np.where(alive, accrued, 0.0)
 
 
 @dataclass
 class BondValuation:
-    """Theoretical price history of a bond."""
+    """Theoretical price history of a bond (per 100 of nominal)."""
 
     spec: BondSpec
     dirty: pd.Series
+    clean: pd.Series
     total_return: pd.Series
     coupons_paid: pd.Series
-    discount_rate: pd.Series  # 10-year rate + spreads applied (percent, for display)
+    spread_bps: float  # issuer spread over the AAA curve at the bond's maturity, last day
 
     @property
     def last_price(self) -> float:
@@ -325,7 +509,7 @@ class BondValuation:
 
 
 def value_bond(spec: BondSpec, curve: CurveData) -> BondValuation:
-    """Daily theoretical dirty price and total-return index of ``spec``.
+    """Daily theoretical prices (dirty and clean) and total-return index of ``spec``.
 
     Raises:
         ValueError: if the bond has already matured or did not exist in the curve period.
@@ -340,18 +524,14 @@ def value_bond(spec: BondSpec, curve: CurveData) -> BondValuation:
         )
     if start > end:
         raise ValueError("Il titolo non esiste nel periodo coperto dalla curva BCE")
-    params = curve.params.loc[start:end, list(SVENSSON_PARAMS)]
-    index = pd.DatetimeIndex(params.index)
-    spread = country_spread(curve, spec.country, index).to_numpy() + spec.extra_spread_bps / 100
+    index = pd.DatetimeIndex(curve.params.loc[start:end].index)
 
-    cf_dates = flows.index.to_numpy(dtype="datetime64[D]")
-    days = (cf_dates[None, :] - index.to_numpy(dtype="datetime64[D]")[:, None]).astype(float)
-    t = days / DAYS_PER_YEAR
+    t = _days(flows.index.to_numpy()[None, :], index.to_numpy()[:, None]) / DAYS_PER_YEAR
     alive = t > 0
-    z = svensson_spot(params.to_numpy()[:, None, :], np.where(alive, t, 1.0))
-    rate = (z + spread[:, None]) / 100.0
+    rate = issuer_zero_rates(spec, curve, index, np.where(alive, t, 1.0)) / 100.0
     pv = np.where(alive, flows.to_numpy()[None, :] * np.exp(-rate * np.where(alive, t, 0.0)), 0.0)
     dirty = pd.Series(pv.sum(axis=1), index=index)
+    clean = dirty - spec.accrued_interest(index)
 
     # coupons paid between two consecutive pricing dates (credited on the later one)
     paid = np.zeros(len(index))
@@ -362,24 +542,31 @@ def value_bond(spec: BondSpec, curve: CurveData) -> BondValuation:
     coupons = pd.Series(paid, index=index)
     growth = (dirty + coupons) / dirty.shift(1)
     tr = dirty.iloc[0] * growth.fillna(1.0).cumprod()
-    z10 = svensson_spot(params.to_numpy(), 10.0)
+
+    last = index[-1:]
+    years = np.array([[(pd.Timestamp(spec.maturity) - last[0]).days / DAYS_PER_YEAR]])
+    spread = float("nan")
+    if curve.has_aaa:
+        z_aaa = svensson_spot(aaa_params(curve).loc[last].to_numpy()[:, None, :], years)
+        spread = 100.0 * float((issuer_zero_rates(spec, curve, last, years) - z_aaa)[0, 0])
     return BondValuation(
         spec=spec,
         dirty=dirty,
+        clean=clean,
         total_return=tr,
         coupons_paid=coupons[coupons > 0],
-        discount_rate=pd.Series(z10 + spread, index=index),
+        spread_bps=spread,
     )
 
 
-def yield_to_maturity(spec: BondSpec, price: float, on: pd.Timestamp) -> float:
-    """Annual-compounding yield that equates the remaining cash flows to ``price``."""
-    from scipy.optimize import brentq
-
+def _remaining(spec: BondSpec, on: pd.Timestamp) -> tuple[np.ndarray, np.ndarray]:
     flows = spec.cash_flows()
     flows = flows[flows.index > on]
-    t = (flows.index - on).days.to_numpy() / DAYS_PER_YEAR
-    cf = flows.to_numpy()
+    return (flows.index - on).days.to_numpy() / DAYS_PER_YEAR, flows.to_numpy()
+
+
+def _solve_yield(t: np.ndarray, cf: np.ndarray, price: float) -> float:
+    from scipy.optimize import brentq
 
     def f(y: float) -> float:
         return float((cf / (1.0 + y) ** t).sum() - price)
@@ -387,13 +574,38 @@ def yield_to_maturity(spec: BondSpec, price: float, on: pd.Timestamp) -> float:
     return float(brentq(f, -0.5, 2.0))
 
 
+def yield_to_maturity(spec: BondSpec, price: float, on: pd.Timestamp) -> float:
+    """Gross annual-compounding yield that equates the remaining cash flows to ``price``.
+
+    ``price`` is the dirty (tel quel) price, the amount actually paid.
+    """
+    t, cf = _remaining(spec, on)
+    return _solve_yield(t, cf, price)
+
+
+def net_yield_to_maturity(spec: BondSpec, dirty: float, clean: float, on: pd.Timestamp) -> float:
+    """Yield after Italian taxes for a buyer on ``on`` (simplified *regime amministrato*).
+
+    Coupons are taxed at ``spec.tax_rate``; the next coupon only on the part accrued after
+    the purchase (the accrued interest paid to the seller is the seller's income). At
+    maturity the gain ``100 - clean price``, if positive, is taxed at the same rate; a loss
+    is not used (it would need other gains to offset).
+    """
+    t, cf = _remaining(spec, on)
+    coupons = cf.copy()
+    coupons[-1] -= NOMINAL
+    accrued = float(spec.accrued_interest(pd.DatetimeIndex([on]))[0])
+    coupons[0] = max(coupons[0] - accrued, 0.0)
+    net = cf - spec.tax_rate * coupons
+    net[-1] -= spec.tax_rate * max(NOMINAL - clean, 0.0)
+    return _solve_yield(t, net, dirty)
+
+
 def modified_duration(spec: BondSpec, price: float, on: pd.Timestamp) -> float:
-    """Modified duration (years) at the yield implied by ``price``."""
+    """Modified duration (years) at the yield implied by the dirty ``price``."""
     y = yield_to_maturity(spec, price, on)
-    flows = spec.cash_flows()
-    flows = flows[flows.index > on]
-    t = (flows.index - on).days.to_numpy() / DAYS_PER_YEAR
-    pv = flows.to_numpy() / (1.0 + y) ** t
+    t, cf = _remaining(spec, on)
+    pv = cf / (1.0 + y) ** t
     return float((t * pv).sum() / pv.sum() / (1.0 + y))
 
 
@@ -413,21 +625,32 @@ def to_price_history(valuation: BondValuation) -> PriceHistory:
         name=spec.display_name,
         quote_type="BOND",
         exchange="Stima BCE",
-        notes=[f"{spec.ticker}: prezzo teorico stimato dalla curva BCE, non una quotazione"],
+        notes=[f"{spec.ticker}: prezzo teorico stimato dalle curve BCE, non una quotazione"],
     )
 
 
 def describe(valuation: BondValuation) -> Mapping[str, float | str]:
-    """Headline figures at the last curve date (price, yield, duration)."""
+    """Headline figures at the last curve date.
+
+    Keys: ``date``, ``price`` (dirty, the amount paid), ``clean``, ``accrued``, ``ytm``
+    (gross), ``ytm_net`` (after taxes), ``duration``, ``years_to_maturity``, ``spread_bps``
+    (over the AAA curve at the bond's maturity; ``nan`` without the AAA curve).
+    """
+    spec = valuation.spec
     on = pd.Timestamp(valuation.dirty.index[-1])
     price = valuation.last_price
-    years = (pd.Timestamp(valuation.spec.maturity) - on).days / DAYS_PER_YEAR
+    clean = float(valuation.clean.iloc[-1])
+    years = (pd.Timestamp(spec.maturity) - on).days / DAYS_PER_YEAR
     return {
         "date": on.strftime("%d/%m/%Y"),
         "price": price,
-        "ytm": yield_to_maturity(valuation.spec, price, on),
-        "duration": modified_duration(valuation.spec, price, on),
+        "clean": clean,
+        "accrued": price - clean,
+        "ytm": yield_to_maturity(spec, price, on),
+        "ytm_net": net_yield_to_maturity(spec, price, clean, on),
+        "duration": modified_duration(spec, price, on),
         "years_to_maturity": years,
+        "spread_bps": valuation.spread_bps,
     }
 
 
@@ -437,11 +660,14 @@ __all__ = [
     "BondSpec",
     "BondValuation",
     "CurveData",
+    "aaa_spread_inputs",
     "country_spread",
     "describe",
     "download_curve",
+    "issuer_zero_rates",
     "load_curve",
     "modified_duration",
+    "net_yield_to_maturity",
     "save_curve",
     "svensson_spot",
     "to_price_history",

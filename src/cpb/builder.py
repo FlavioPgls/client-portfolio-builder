@@ -355,23 +355,27 @@ class BuilderResult:
 
 
 def bond_table(specs: Mapping[str, bonds.BondSpec], curve: bonds.CurveData) -> pd.DataFrame | None:
-    """Estimated price, yield and duration of each single bond at the last curve date."""
+    """Estimated prices, yields, duration and spread of each single bond at the last curve date."""
     rows = []
     for ticker, spec in specs.items():
         info = bonds.describe(bonds.value_bond(spec, curve))
         rows.append(
             {
                 "Obbligazione": spec.display_name,
+                "Scadenza": spec.maturity.strftime("%d/%m/%Y"),
+                "Prezzo secco": info["clean"],
+                "Rateo": info["accrued"],
+                "Prezzo tel quel": info["price"],
+                "Rendimento lordo": info["ytm"],
+                "Rendimento netto": info["ytm_net"],
+                "Duration modificata": info["duration"],
+                "Spread AAA (pb)": info["spread_bps"],
                 "Codice": ticker,
                 "Emittente": bonds.ISSUERS[spec.issuer][0],
                 "Cedola": spec.coupon,
                 "Cedole": bonds.FREQUENCIES[spec.frequency],
                 "Emissione": spec.issue_date.strftime("%d/%m/%Y"),
-                "Scadenza": spec.maturity.strftime("%d/%m/%Y"),
                 "Spread aggiuntivo (pb)": spec.extra_spread_bps,
-                "Prezzo stimato (tel quel)": info["price"],
-                "Rendimento a scadenza": info["ytm"],
-                "Duration modificata": info["duration"],
                 "Data della stima": info["date"],
             }
         )

@@ -157,15 +157,16 @@ def _add_bond(spec: bonds.BondSpec) -> None:
     rows.append(builder.bond_to_row(spec, 0.0))
     state.set_free_rows(rows)
     msg = (
-        f"Aggiunta {spec.display_name}. Stima al {info['date']}: prezzo tel quel "
-        f"{fmt_num(float(info['price']), 2)}, rendimento a scadenza "
-        f"{fmt_pct(float(info['ytm']), 2)}, duration {fmt_num(float(info['duration']), 1)}. "
-        "Assegna un peso."
+        f"Aggiunta {spec.display_name}. Stima al {info['date']}: prezzo secco "
+        f"{fmt_num(float(info['clean']), 2)} (tel quel {fmt_num(float(info['price']), 2)}), "
+        f"rendimento a scadenza {fmt_pct(float(info['ytm']), 2)} lordo e "
+        f"{fmt_pct(float(info['ytm_net']), 2)} netto, duration "
+        f"{fmt_num(float(info['duration']), 1)}. Assegna un peso."
     )
     if not spec.is_government and spec.extra_spread_bps <= 0:
         msg += (
             " Attenzione: con spread 0 la societaria è valutata come un titolo di Stato "
-            "medio dell'area euro."
+            "con rating AAA."
         )
     _flash(msg)
     st.rerun()
@@ -276,9 +277,10 @@ with tab_bond:
     else:
         st.write(
             "Inserisci i dati del titolo (dal prospetto o dal sito della borsa). Il prezzo "
-            "giornaliero viene **stimato** scontando cedole e rimborso sulla curva dei "
-            "rendimenti dei titoli di Stato dell'area euro (BCE), più lo spread a 10 anni del "
-            "paese emittente o lo spread che indichi."
+            "giornaliero viene **stimato** scontando cedole e rimborso sulle curve dei "
+            "rendimenti dei titoli di Stato dell'area euro pubblicate dalla BCE: per BTP, "
+            "Bonos, OAT e Bund lo spread del paese cambia con la scadenza e giorno per "
+            "giorno; per le societarie si aggiunge alla curva AAA lo spread che indichi."
         )
         issuer_keys = list(bonds.ISSUERS)
         with st.form("free_bond"):
@@ -322,8 +324,9 @@ with tab_bond:
                 step=10.0,
                 format="%.0f",
                 help="Per una societaria è lo spread di credito ipotizzato sopra la curva "
-                "dei titoli di Stato (es. 100-150 pb per un emittente investment grade). "
-                "Per un titolo di Stato lascia 0: lo spread del paese è già incluso.",
+                "dei titoli di Stato con rating AAA, vicina al Bund (es. 80-150 pb per un "
+                "emittente investment grade). Per un titolo di Stato lascia 0: lo spread del "
+                "paese è già incluso.",
             )
             isin = c1.text_input("ISIN (facoltativo)", max_chars=12)
             name = c2.text_input("Nome (facoltativo)", max_chars=60)
@@ -332,10 +335,11 @@ with tab_bond:
             )
         st.caption(
             f"Curva BCE dal {fmt_date(curve.start)} al {fmt_date(curve.end)}: la storia "
-            "parte dalla data di emissione (non prima di settembre 2004). Cedole fisse e "
-            "rimborso a 100 alla scadenza; titoli indicizzati, callable o con cedole "
-            "variabili non sono gestiti. ISIN e nome sono quelli che inserisci: l'app non li "
-            "verifica."
+            "parte dalla data di emissione (non prima di settembre 2004). Cedole fisse "
+            "(annuali, semestrali o trimestrali; se il titolo nasce tra due date di stacco la "
+            "prima cedola è ridotta in proporzione) e rimborso a 100 alla scadenza; titoli "
+            "indicizzati, callable o con cedole variabili o crescenti non sono gestiti. ISIN e "
+            "nome sono quelli che inserisci: l'app non li verifica."
         )
         if add_bond:
             try:
@@ -677,16 +681,23 @@ if result.bonds is not None:
         width="stretch",
         column_config={
             "Cedola": st.column_config.NumberColumn(format="percent"),
-            "Rendimento a scadenza": st.column_config.NumberColumn(format="percent"),
-            "Prezzo stimato (tel quel)": st.column_config.NumberColumn(format="%.2f"),
+            "Prezzo secco": st.column_config.NumberColumn(format="%.2f"),
+            "Rateo": st.column_config.NumberColumn(format="%.2f"),
+            "Prezzo tel quel": st.column_config.NumberColumn(format="%.2f"),
+            "Rendimento lordo": st.column_config.NumberColumn(format="percent"),
+            "Rendimento netto": st.column_config.NumberColumn(format="percent"),
             "Duration modificata": st.column_config.NumberColumn(format="%.1f"),
+            "Spread AAA (pb)": st.column_config.NumberColumn(format="%.0f"),
             "Spread aggiuntivo (pb)": st.column_config.NumberColumn(format="%.0f"),
         },
     )
     st.caption(
-        "Stime del modello, non quotazioni: prezzo tel quel per 100 di nominale e rendimento "
-        "lordo a scadenza calcolati sulla curva BCE dell'ultimo giorno disponibile più lo "
-        "spread. Il prezzo reale può differire (liquidità, curva propria dell'emittente)."
+        "Stime del modello, non quotazioni, all'ultimo giorno delle curve BCE. Prezzi per 100 "
+        "di nominale: il secco è quello quotato in borsa, il tel quel aggiunge il rateo "
+        "(ACT/ACT). Rendimento a scadenza lordo e netto delle imposte (12,5% titoli di Stato, "
+        "26% societarie, anche sul guadagno a scadenza). Spread in punti base sulla curva "
+        "AAA alla scadenza del titolo. Il prezzo reale può differire (liquidità, offerta "
+        "del singolo titolo)."
     )
 with st.expander("Come funziona e quali sono i limiti"):
     st.markdown(
@@ -694,14 +705,19 @@ with st.expander("Come funziona e quali sono i limiti"):
 - **Prezzi**: chiusure rettificate Yahoo Finance (dividendi reinvestiti, split), convertite
   in euro con il cambio Yahoo dello stesso giorno. Il periodo è quello comune a tutti gli
   strumenti, a mesi interi.
-- **Obbligazioni singole**: prezzo *teorico*. Ogni giorno le cedole e il rimborso sono
-  scontati sulla curva dei rendimenti dei titoli di Stato dell'area euro pubblicata dalla
-  BCE (modello di Svensson, dal settembre 2004), più lo spread del paese emittente
-  (rendimento a 10 anni del paese meno quello della curva, dati mensili BCE) o lo spread
-  indicato per le societarie. Le cedole incassate sono reinvestite nel titolo. Verifica:
-  un BTP teorico con scadenza 2028 segue l'ETF iShares sui BTP 2028 con correlazione
-  mensile 0,98. Limiti: spread uguale su tutte le scadenze, niente liquidità né rischio di
-  insolvenza oltre allo spread, solo cedole fisse e regolari.
+- **Obbligazioni singole**: prezzo *teorico*. Ogni giorno cedole e rimborso sono scontati
+  sulle curve dei rendimenti dei titoli di Stato dell'area euro pubblicate dalla BCE
+  (modello di Svensson, dal settembre 2004): quella di tutti i titoli e quella dei soli AAA.
+  Lo spread del paese sulla curva AAA parte dal rendimento a 10 anni del paese (dato
+  mensile BCE) e cambia con la scadenza e giorno per giorno, seguendo la distanza tra le
+  due curve, cioè il premio per il rischio sovrano dell'area euro: un BTP a 2 anni paga
+  meno spread di uno a 30. Le societarie usano la curva AAA più lo spread indicato. Prima
+  cedola ridotta in proporzione, rateo ACT/ACT, cedole incassate reinvestite nel titolo.
+  Verifica con due ETF sui BTP (maggio 2024 – novembre 2026): correlazione mensile 0,98;
+  sul BTP 2028 il rendimento annuo stimato coincide con quello dell'ETF al lordo dei costi
+  (3,3%), che il modello precedente sovrastimava di 0,2 punti; sui 10 anni resta uno scarto
+  di circa 0,3 punti l'anno. Limiti: niente liquidità né rischio di insolvenza oltre allo
+  spread, spread delle societarie costante, niente titoli indicizzati o con cedole variabili.
 - **Tipo e categoria** sono proposti dal nome dello strumento: vanno controllati. La
   categoria determina la quota azionaria usata nella verifica del profilo.
 - **Imposte (se attive)**: 26% sulle plusvalenze realizzate e sui proventi, 12,5% sulla

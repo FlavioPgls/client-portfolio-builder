@@ -8,6 +8,7 @@ methodology, glossary and legal notice.
 from __future__ import annotations
 
 import io
+import math
 from dataclasses import dataclass
 from datetime import date
 
@@ -66,7 +67,17 @@ EXTRA_GLOSSARY: tuple[tuple[str, str], ...] = (
     (
         "Spread",
         "Rendimento aggiuntivo richiesto a un emittente rispetto a un riferimento (qui la "
-        "curva dei titoli di Stato dell'area euro).",
+        "curva dei titoli di Stato dell'area euro con rating AAA, vicina a quella del Bund).",
+    ),
+    (
+        "Prezzo secco e rateo",
+        "Le obbligazioni si quotano al prezzo secco; chi compra paga anche il rateo, la "
+        "parte di cedola maturata dall'ultimo pagamento. Secco più rateo è il prezzo tel quel.",
+    ),
+    (
+        "Rendimento netto",
+        "Rendimento a scadenza dopo le imposte su cedole e guadagno in conto capitale "
+        "(12,5% per i titoli di Stato dell'area euro, 26% per le societarie).",
     ),
 )
 
@@ -145,6 +156,12 @@ def chart_backtest_custom(result: BuilderResult) -> io.BytesIO:
 # ---------------------------------------------------------------------------
 # Sections
 # ---------------------------------------------------------------------------
+def _fmt_spread(value: object) -> str:
+    """Spread in basis points (``n.d.`` when the AAA curve is not available)."""
+    v = float(value)  # type: ignore[arg-type]
+    return "n.d." if math.isnan(v) else f"{v:.0f} pb"
+
+
 def _has_bonds(result: BuilderResult) -> bool:
     return any(i.kind == BOND_KIND for i in result.instruments.values())
 
@@ -231,21 +248,24 @@ def _composition(pdf: _ReportPDF, inp: CustomReportInputs) -> None:
                 [
                     str(b["Obbligazione"]),
                     str(b["Scadenza"]),
-                    fmt_num(float(b["Prezzo stimato (tel quel)"]), 2),
-                    fmt_pct(float(b["Rendimento a scadenza"]), 2),
+                    fmt_num(float(b["Prezzo secco"]), 2),
+                    fmt_pct(float(b["Rendimento lordo"]), 2),
+                    fmt_pct(float(b["Rendimento netto"]), 2),
                     fmt_num(float(b["Duration modificata"]), 1),
+                    _fmt_spread(b["Spread AAA (pb)"]),
                 ]
                 for _, b in r.bonds.iterrows()
             ],
-            header=["Obbligazione", "Scadenza", "Prezzo", "Rendimento", "Duration"],
-            widths=(70, 26, 24, 28, 26),
+            header=["Obbligazione", "Scadenza", "Prezzo", "Lordo", "Netto", "Duration", "Spread"],
+            widths=(55, 25, 17, 17, 17, 19, 24),
             size=8,
         )
         pdf.para(
-            f"Stime al {r.bonds['Data della stima'].iloc[0]} dalla curva dei rendimenti dei "
-            "titoli di Stato dell'area euro (BCE) più lo spread del paese emittente o lo "
-            "spread indicato: non sono prezzi di mercato. Prezzo tel quel per 100 di "
-            "nominale, rendimento a scadenza lordo.",
+            f"Stime al {r.bonds['Data della stima'].iloc[0]} dalle curve dei rendimenti dei "
+            "titoli di Stato dell'area euro pubblicate dalla BCE: non sono prezzi di mercato. "
+            "Prezzo secco (senza rateo) per 100 di nominale; rendimento a scadenza lordo e "
+            "netto delle imposte (12,5% sui titoli di Stato, 26% sulle societarie); spread in "
+            "punti base sulla curva dei titoli di Stato con rating AAA, alla scadenza del titolo.",
             size=8,
             color=MUTED_RGB,
         )
@@ -365,11 +385,14 @@ def _risks(pdf: _ReportPDF, inp: CustomReportInputs, number: int) -> None:
     ]
     if _has_bonds(r):
         items.append(
-            "Obbligazioni singole: prezzo teorico ottenuto scontando cedole e rimborso sulla "
-            "curva dei rendimenti dei titoli di Stato dell'area euro pubblicata dalla BCE "
-            "(modello di Svensson), più lo spread a 10 anni del paese emittente o lo spread "
-            "indicato. Non considera liquidità, forma della curva del singolo emittente, "
-            "rischio di insolvenza oltre allo spread, né cedole irregolari."
+            "Obbligazioni singole: prezzo teorico ottenuto scontando cedole e rimborso sulle "
+            "curve dei rendimenti dei titoli di Stato dell'area euro pubblicate ogni giorno "
+            "dalla BCE (modello di Svensson, tutti i titoli e solo AAA). Lo spread del paese "
+            "cambia con la scadenza e giorno per giorno, seguendo il premio per il rischio "
+            "sovrano dell'area euro; alle societarie si aggiunge alla curva AAA lo spread "
+            "indicato, costante. Prima cedola ridotta in proporzione, rateo ACT/ACT. Non "
+            "considera liquidità, rischio di insolvenza oltre allo spread, titoli indicizzati "
+            "o con cedole variabili."
         )
     if inp.params.get("apply_taxes"):
         items.append(

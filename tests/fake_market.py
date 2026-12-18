@@ -62,13 +62,26 @@ def fake_search(query: str, max_results: int = 12) -> list[u.SearchHit]:
     ]
 
 
-def fake_curve(rate_pct: float = 3.0, country_pct: float = 3.5) -> CurveData:
-    """Flat synthetic ECB curve (2010-2024) with flat 10-year yields for IT, DE, FR, ES."""
+def fake_curve(
+    rate_pct: float = 3.0, country_pct: float = 3.5, aaa_pct: float | None = 2.7
+) -> CurveData:
+    """Flat synthetic ECB curves (2010-2024) with flat 10-year yields for IT, DE, FR, ES.
+
+    ``aaa_pct=None`` leaves out the AAA curve (snapshots of the earlier flat-spread model).
+    """
     idx = pd.bdate_range("2010-01-04", "2024-12-31")
-    params = pd.DataFrame(
-        {"BETA0": rate_pct, "BETA1": 0.0, "BETA2": 0.0, "BETA3": 0.0, "TAU1": 1.0, "TAU2": 5.0},
-        index=idx,
-    )
+
+    def flat(rate: float) -> pd.DataFrame:
+        return pd.DataFrame(
+            {"BETA0": rate, "BETA1": 0.0, "BETA2": 0.0, "BETA3": 0.0, "TAU1": 1.0, "TAU2": 5.0},
+            index=idx,
+        )
+
     months = pd.date_range("2010-01-01", "2024-12-01", freq="MS")
     country = pd.DataFrame({c: country_pct for c in ("IT", "DE", "FR", "ES")}, index=months)
-    return CurveData(params=params, country_10y=country, updated_at="2024-12-31")
+    return CurveData(
+        params=flat(rate_pct),
+        country_10y=country,
+        updated_at="2024-12-31",
+        aaa_params=None if aaa_pct is None else flat(aaa_pct),
+    )
